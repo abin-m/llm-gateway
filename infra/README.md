@@ -1,10 +1,8 @@
-# LLM inference with API keys
+# Setup and operations
 
-This project runs a language model on your own server and lets people use it with API keys. Each person gets their own key, with its own limits and expiry date. They call the model through an OpenAI-compatible API or a small chat page in the browser.
+This guide covers running the stack on a laptop or a Linux server, managing API keys, calling the API and routine tasks. The [project README](../README.md) says what the project is for.
 
-You can run it on your laptop to try it out, or on a Linux server for real use.
-
-## How it fits together
+## Services
 
 | Service | What it does | Reachable from |
 |---|---|---|
@@ -13,7 +11,7 @@ You can run it on your laptop to try it out, or on a Linux server for real use.
 | Ollama | Runs the model (Qwen 2.5, 1.5B) | LiteLLM only |
 | Postgres | Stores hashed keys and usage | LiteLLM only |
 
-The admin UI and key management never reach the internet. You open them through an SSH tunnel.
+The admin UI and key management are not reachable from the internet. You open them through an SSH tunnel, as described in [Manage API keys](#manage-api-keys).
 
 The files you edit are in the repository root: `compose.yaml` (services), `config.yaml` (model and key limits) and `Caddyfile` (public routes and headers). The chat page is in `frontend/`.
 
@@ -26,7 +24,9 @@ The files you edit are in the repository root: `compose.yaml` (services), `confi
 | Free disk | 15 GB | 25 GB |
 | CPU type | x86-64, or Apple Silicon for local testing | x86-64 for servers |
 
-The disk holds about 7 GB of container images and 1 GB for the model. A GPU is optional. The model serves one request at a time. With 4 cores of an Apple Silicon laptop it writes about 55 words a second. Expect it to be slower on 2 cores.
+The container images take about 7 GB and the model about 1 GB.
+
+The model runs on CPU and serves one request at a time. On 4 cores of an Apple Silicon laptop it writes about 55 words a second. It is slower on 2 cores.
 
 Software:
 
@@ -44,7 +44,7 @@ The setup script checks the requirements, creates a `.env.local` file with rando
 python3 infra/setup_local.py up
 ```
 
-The first run downloads about 8 GB, so it takes a while. When it finishes, it prints:
+The first run downloads about 8 GB. When it finishes, it prints:
 
 - the chat page address, by default `https://localhost:8443`
 - the admin UI address, by default `http://localhost:4000/ui`
@@ -97,14 +97,19 @@ These steps are for a Linux server with Podman. With Docker, use `docker compose
 
    The first start downloads the images and the model.
 
-6. Check that it works. Both commands should print 404:
+6. Check that the admin routes are blocked. Both commands should print 404:
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' https://your-domain/ui
    curl -s -o /dev/null -w '%{http_code}\n' https://your-domain/key/generate
    ```
 
-To keep the stack running after a reboot, enable Podman's restart service: `systemctl --user enable podman-restart.service` and `loginctl enable-linger $USER`.
+7. Make the stack start again after a reboot:
+
+   ```sh
+   systemctl --user enable podman-restart.service
+   loginctl enable-linger $USER
+   ```
 
 ## Manage API keys
 
@@ -153,7 +158,7 @@ reply = client.chat.completions.create(model="qwen", messages=[{"role": "user", 
 print(reply.choices[0].message.content)
 ```
 
-## Look after it
+## Routine tasks
 
 | Task | Command |
 |---|---|
@@ -164,14 +169,13 @@ print(reply.choices[0].message.content)
 
 To change the model, edit its name in both `compose.yaml` (the `ollama-pull` command) and `config.yaml`. Then run `podman compose up -d` and `podman compose restart litellm`.
 
-Ollama keeps its internet access only to download models. Once the model is downloaded, you can remove the `egress` network from the `ollama` service in `compose.yaml` to cut it off.
+Ollama has internet access only so it can download models. After the download, you can remove the `egress` network from the `ollama` service in `compose.yaml`.
 
 ## Troubleshooting
 
-LiteLLM keeps restarting on an Apple Silicon Mac. LiteLLM's ARM images crash in this environment. The setup script pulls the x86 image instead. If you start the stack another way, run `podman pull --platform linux/amd64 ghcr.io/berriai/litellm:v1.113.2` first.
-
-The chat page shows "Rate limit or server busy". The key reached its per-minute limit, or 8 requests are already running. Wait a minute, or raise the limits for that key in the admin UI.
-
-Requests fail after 5 minutes. Requests waited too long behind others. The model handles one request at a time on CPU, so many users at once need more CPU cores or a GPU.
-
-Caddy fails to get a certificate. Check that the domain's DNS points at the server and that ports 80 and 443 are open. Read the reason with `podman compose logs caddy`.
+| Symptom | Cause | Fix |
+|---|---|---|
+| LiteLLM keeps restarting on an Apple Silicon Mac | LiteLLM's ARM image crashes there with an illegal instruction | Use the setup script, which pulls the x86 image. Without the script, run `podman pull --platform linux/amd64 ghcr.io/berriai/litellm:v1.113.2` first. |
+| The chat page shows "Rate limit or server busy" | The key passed its per-minute limit, or 8 requests are already running | Wait a minute, or raise the key's limits in the admin UI |
+| Requests fail after 5 minutes | They waited too long behind other requests, because the model serves one at a time | Add CPU cores, or reduce how many people use it at once |
+| Caddy gets no certificate | DNS does not point at the server, or ports 80 and 443 are closed | Fix DNS or the firewall, then read the reason with `podman compose logs caddy` |

@@ -6,9 +6,9 @@ Status: draft, 11 December 2026
 
 Organisations want to use language models, but many cannot send their data to a third-party API, and cannot predict what it will cost. So teams run models themselves. Each team sets up its own Ollama or vLLM server, with no authentication, no limits and no record of who uses it.
 
-This project gives an organisation one self-hosted endpoint for all its models. Every team gets its own API key, limits and usage record. Clients use the OpenAI API format, so existing code and tools work unchanged. The same setup runs on a laptop for development and on a server for production, with a CPU runtime (Ollama) or a GPU runtime (vLLM).
+This project gives an organisation one self-hosted endpoint for all its models. Every team gets its own API key, limits and usage record. Clients use the OpenAI API format, so existing code works once it points at the new base URL. The same setup runs on a laptop for development and on a server for production. Today it runs models on CPU with Ollama. GPU serving with vLLM is planned.
 
-The project builds on mature open-source parts and adds secure defaults, tests, documentation and published benchmarks. It does not add a new inference engine.
+The project combines existing open-source parts. Its own work is the configuration, the defaults, the tests, the documentation and the benchmarks.
 
 ## Problem
 
@@ -20,7 +20,7 @@ The project builds on mature open-source parts and adds secure defaults, tests, 
 | Finance | Hosted API bills grow with usage and are hard to forecast. GPU servers sit idle at night. |
 | Developers | Model names are written into application code. Changing the model means changing every app. |
 
-The gap is the layer between "a model runs on a server" and "teams can safely use it". Large companies fill that gap with a Kubernetes platform team. Small and mid-sized organisations usually have no such team.
+What is missing in each case is authentication, limits, usage records and one shared setup in front of the models. Large companies build this with a Kubernetes platform team. Small and mid-sized organisations usually have no such team.
 
 ## Goals
 
@@ -45,10 +45,10 @@ The gap is the layer between "a model runs on a server" and "teams can safely us
 | Trend | What it means for this project |
 |---|---|
 | The OpenAI API format is the common interface. vLLM, Ollama, SGLang and most hosted providers accept it. | The gateway exposes only this format. Clients can move between self-hosted and hosted models without code changes. |
-| Open-weight models such as Llama, Qwen, Mistral, DeepSeek and gpt-oss are good enough for many internal tasks. | Running models in-house is practical. The hard part is operating them, which is this project's focus. |
-| Small models for focused tasks, such as classification, extraction and summaries, run well on CPUs. | The CPU runtime is a real production option, not only for laptops. |
+| Open-weight models such as Llama, Qwen, Mistral, DeepSeek and gpt-oss are good enough for many internal tasks. | Running models in-house is practical. Operating them safely is the hard part, and this project addresses it. |
+| Small models for focused tasks, such as classification, extraction and summaries, run well on CPUs. | The CPU runtime can serve production traffic for small models. |
 | Regulation and data residency: GDPR, and the EU AI Act's obligations, which phase in from 2025 to 2027. | Keeping inference in-house, with a log of who used which model, supports both. |
-| AI gateways are now their own product category: LiteLLM, Kong AI Gateway, Envoy AI Gateway, Portkey. | The gateway layer is a recognised need. This project packages one with its runtimes and safe defaults. |
+| AI gateways are now their own product category: LiteLLM, Kong AI Gateway, Envoy AI Gateway, Portkey. | This project uses LiteLLM as its gateway and adds the runtimes, defaults and tests around it. |
 | Kubernetes-native distributed inference: llm-d (a CNCF project) and the Gateway API Inference Extension add cache-aware routing and split prefill from decode. | These target large GPU fleets. This project targets the many organisations below that scale, and keeps a path to them through the same API. |
 | Model switching on one GPU: vLLM's sleep mode lets several models share a GPU and wake in seconds. | It is a later option for serving more models than fit in GPU memory at once. |
 
@@ -63,28 +63,28 @@ The gap is the layer between "a model runs on a server" and "teams can safely us
 | Open WebUI | A full chat product | A user interface, not an API platform for other teams' apps |
 | llm-d, vLLM production stack, KServe | Large GPU fleets on Kubernetes | Need a Kubernetes cluster, GPUs and a team to run them |
 
-This project is an opinionated, tested combination of LiteLLM, Ollama, vLLM, Caddy and Postgres. Its value comes from the combination, not from any one part:
+This project combines LiteLLM, Ollama, vLLM, Caddy and Postgres, and adds what none of them provides alone:
 
-- Secure by default: TLS, a public allowlist of two routes, separate networks, non-root containers and key limits that cannot be exceeded.
-- One command to start it locally, and a written deploy path for production.
-- A test plan that checks both security and function, run locally and in CI.
-- Published benchmarks with their method, so a reader can judge it on numbers.
+- TLS, a public allowlist of two routes, separate networks, non-root containers, and key limits with a ceiling.
+- One command for local setup, and documented steps for production.
+- A test plan for security and function. It runs locally today, and in CI once phase 1 of the plan is done.
+- Benchmarks published with their method, so readers can compare numbers.
 
 ## Reliability compared with a do-it-yourself setup
 
-The project is not more reliable than vLLM or LiteLLM themselves, because it runs them. It is more reliable than the usual hand-built setup for these reasons:
+The project runs LiteLLM, Ollama and vLLM, so it can be no more reliable than they are. It does avoid the failures common in hand-built setups:
 
 | Failure in a typical setup | How this design prevents it |
 |---|---|
 | A model server is reachable without a key | The runtimes have no public port and sit on a network with no route out. Only the gateway reaches them. |
 | One user's burst blocks everyone | Each key has limits on requests per minute, tokens per minute and requests at once. Excess requests get an immediate 429, not a 5-minute timeout. |
 | Overload causes timeouts and lost work | Gateway-wide and runtime queue caps reject early with 429, so clients can retry with backoff. |
-| An image update breaks the stack | Every image is pinned to an exact version, and the test plan runs before an update is accepted. |
+| An image update breaks the stack | Every image is pinned to an exact version. The test plan runs before an update is accepted. |
 | The stack doesn't come back after a reboot | Containers use the `always` restart policy, which Podman's restart service needs. The test plan covers restarts. |
 | A certificate expires | Caddy renews certificates automatically, starting 30 days before expiry. |
 | Keys and usage are lost with the disk | A documented `pg_dump` backup. A restore drill is on the roadmap. |
 
-Known limit: one server is a single point of failure. The path to high availability is two gateway servers behind a load balancer, sharing one Postgres. It is planned, not built, because most target users accept a short outage more readily than double the cost.
+Known limit: one server is a single point of failure. High availability needs two gateway servers behind a load balancer, sharing one Postgres. It is on the roadmap for later, because most target users prefer a short outage to twice the server cost.
 
 ## What an organisation gains
 
@@ -98,8 +98,6 @@ Known limit: one server is a single point of failure. The path to high availabil
 
 ## Design principles
 
-Each principle maps to a concrete decision.
-
 | Principle | Decision |
 |---|---|
 | Keep it simple | Five containers in one Compose file. No Kubernetes, message queue or service mesh. |
@@ -112,7 +110,7 @@ Each principle maps to a concrete decision.
 | Same setup for development and production | The same images, gateway, API and model names in both. Only the runtime and the hostname differ. |
 | Configuration as code | Everything that defines behaviour is in Git: `compose.yaml`, `config.yaml`, `Caddyfile`. Secrets stay in `.env`. |
 | Reproducible | Pinned image versions. Benchmarks record hardware, versions and settings. |
-| Tested | The test plan covers security and function. CI runs it automatically. |
+| Tested | The test plan covers security and function. CI will run it on every change. |
 | Stable client contract | Clients use logical model names. Operators change what is behind a name without client changes. |
 
 ## Architecture
@@ -151,6 +149,8 @@ A request goes from the client over HTTPS to Caddy. Caddy passes only the two in
 
 ## Runtimes: Ollama and vLLM
 
+Status: Ollama runs today. vLLM and the profiles below are planned.
+
 | | Ollama | vLLM |
 |---|---|---|
 | Hardware | CPU, Apple Silicon, small GPUs | NVIDIA GPUs (and AMD with ROCm images) |
@@ -171,6 +171,8 @@ COMPOSE_PROFILES=gpu podman compose up -d   # vLLM
 Each profile has its own LiteLLM model file, `config/models.cpu.yaml` or `config/models.gpu.yaml`, exposing the same logical model names. Everything else is shared.
 
 ## Serving several models
+
+Status: planned. Today the stack serves one model, named `qwen`.
 
 ### Logical model names
 
@@ -222,7 +224,7 @@ A model name can fall back to another when its runtime fails or is overloaded:
 | Secrets | `.env.local`, generated | `.env`, set by the operator |
 | Tests | Full test plan | Smoke checks after each deploy |
 
-One difference is real. Ollama runs quantised models, and vLLM usually runs full-precision ones, so the same model name can give slightly different answers in each environment. The benchmark includes a small quality check, so the gap is measured instead of assumed.
+Clients can notice one difference. Ollama runs quantised models, and vLLM usually runs full-precision ones, so the same model name can give slightly different answers in each environment. The benchmark includes a small quality check that measures the gap.
 
 ## Operations and maintenance cost
 
@@ -252,20 +254,21 @@ cost per 1M output tokens = server cost per hour / output tokens per hour at the
 
 Each benchmark result gives "output tokens per hour at the latency target", so any organisation can enter its own server price. Comparing that number with hosted API prices shows where self-hosting pays off.
 
-### What the project refuses to add
+### Parts left out
 
-Each part adds upgrades, security fixes and things to learn. These stay out unless a real user needs them: Kubernetes, a service mesh, Redis (needed only with several gateway instances), a separate metrics stack in the default install, and a custom user interface beyond the test page.
+Each part adds upgrades, security fixes and things to learn. These stay out until a user needs them: Kubernetes, a service mesh, Redis (needed only with several gateway instances), a separate metrics stack in the default install, and a custom user interface beyond the test page.
 
 ## Observability
 
-The default install uses what the parts already provide:
+The stack uses the monitoring its parts already have. Today that is:
 
 - LiteLLM's usage records in Postgres, shown in its admin UI, for each key's requests and tokens.
-- LiteLLM's Prometheus endpoint at `/metrics`, for request counts, latency, rate-limit hits and fallbacks per model and key. In v1.113.2 this code is under the MIT licence with no licence check.
-- vLLM's Prometheus endpoint at `/metrics`, for queue length, cache use and token throughput.
 - Caddy's JSON access logs, for status codes and latency at the edge.
 
-An opt-in `monitoring` profile adds Prometheus and Grafana with one dashboard, for teams that want graphs and alerts.
+A planned opt-in `monitoring` profile adds Prometheus and Grafana with one dashboard. It scrapes two endpoints:
+
+- LiteLLM's `/metrics`, for request counts, latency, rate-limit hits and fallbacks per model and key. In v1.113.2 this code is under the MIT licence with no licence check.
+- vLLM's `/metrics`, for queue length, cache use and token throughput.
 
 Older LiteLLM releases limited Prometheus metrics to enterprise users, so some third-party pages still say so. Recheck this when upgrading LiteLLM, because its licence covers everything under `litellm/enterprise/` separately.
 
@@ -281,8 +284,8 @@ The benchmarks answer the questions a potential adopter asks: how fast it is, ho
 | Time between tokens, p50 and p95 | How smooth streaming feels |
 | Output tokens per second, per request and in total | Throughput |
 | Users served at once while meeting the latency target | Capacity in plain terms, such as "12 users with first token under 2 seconds" |
-| Latency added by the gateway: direct to the runtime compared with through Caddy and LiteLLM | Shows the safety layer costs little speed |
-| Behaviour under overload: share of fast 429s compared with timeouts | Shows it fails cleanly |
+| Latency added by the gateway: direct to the runtime compared with through Caddy and LiteLLM | What the gateway costs in speed |
+| Behaviour under overload: share of fast 429s compared with timeouts | Whether overload fails fast or hangs |
 | Model switch time, cold and warm | What switching costs users |
 | Memory used by the platform without the model | What the gateway itself costs |
 | Cost per 1M output tokens | Comparison with hosted APIs |
@@ -309,17 +312,17 @@ The benchmarks answer the questions a potential adopter asks: how fast it is, ho
 
 ### First data point
 
-On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama produced 129 tokens in 2.2 seconds through the gateway, about 60 tokens a second for one user. This is one run, not a benchmark. It sets the format for the results above.
+On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama produced 129 tokens in 2.2 seconds through the gateway, about 60 tokens a second for one user. This is a single run. The benchmarks replace it with repeated, recorded measurements.
 
 ### Sharing with the community
 
-- Publish the method and the raw results, not only charts, so anyone can check them.
-- Accept results from other people's hardware as pull requests, using the same tool and file format. Over time this builds a table of real-world figures for each hardware tier.
+- Publish the method and the raw results with each chart, so anyone can check them.
+- Accept results from other people's hardware as pull requests, using the same tool and file format. Together they form a table of figures for each hardware tier.
 - State what the numbers do not show. They measure one gateway server, not a cluster.
 
 ## Security summary
 
-`infra/README.md` and `infra/TESTING.md` give the full detail. In short:
+`infra/README.md` and `infra/TESTING.md` give the full detail.
 
 - Only `/v1/chat/completions` and `/v1/models` are public. Everything else returns 404.
 - TLS with HSTS. A strict Content Security Policy on the chat page.
@@ -337,9 +340,9 @@ On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama 
 | Decision | Reason | Revisit when |
 |---|---|---|
 | Compose, not Kubernetes | Target users run one to three servers. Kubernetes would add the most maintenance of any choice. | Users need more than three servers or autoscaling |
-| LiteLLM as the gateway | Mature, OpenAI-compatible, has keys, limits, routing and fallbacks | It stops being maintained, or its licence changes |
+| LiteLLM as the gateway | Widely used and OpenAI-compatible, with keys, limits, routing and fallbacks | It stops being maintained, or its licence changes |
 | Caddy in front of LiteLLM | Automatic TLS and a route allowlist in about 50 lines of config | A load balancer handles TLS instead |
-| Ollama for CPU, vLLM for GPU | Each is the strongest option on its hardware | Another runtime clearly beats them in the benchmark |
+| Ollama for CPU, vLLM for GPU | Each is widely used on its hardware and serves the OpenAI API | Another runtime does better in the benchmark |
 | Logical model names | Clients don't change when models change | Never: this is the API contract |
 | Opt-in hosted fallback | Data must not leave the organisation without a decision | An organisation adopts a written data policy |
 

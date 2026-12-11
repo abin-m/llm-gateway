@@ -1,28 +1,26 @@
-# Self-hosted LLM gateway
+# llm-gateway
 
-Run language models on your own servers and give each team or app its own API key. Every key has limits, an expiry date and a usage record. Clients use the OpenAI API format, so existing code and libraries work unchanged.
+Run language models on your own servers and give each team or app its own API key. Each key has rate limits, an expiry date and a usage record. The API uses the OpenAI format, so OpenAI client libraries work once you change the base URL.
 
-The same setup runs on a laptop for development and on a Linux server for production. It combines Caddy for HTTPS, LiteLLM for keys and routing, Ollama to run the model, and Postgres for keys and usage.
+The stack is Caddy for HTTPS, LiteLLM for keys and routing, Ollama for the model, and Postgres for keys and usage. It runs the same way on a laptop and on a Linux server.
 
-## Try it on your laptop
+## Try it locally
 
-You need Podman or Docker with Compose, Python 3.9 or later, and about 15 GB of free disk.
+You need Podman or Docker with Compose, Python 3.9 or later, and 15 GB of free disk.
 
 ```sh
 python3 infra/setup_local.py up
 ```
 
-The first run downloads about 8 GB. When it finishes, it prints the chat page address, the admin UI address and your first API key.
+The first run downloads about 8 GB. The script then prints the chat page address, the admin UI address and an API key.
 
 ## Documentation
 
-| Read this | To |
-|---|---|
-| [infra/README.md](infra/README.md) | Set it up locally or on a server, manage keys, use the API, and look after it |
-| [infra/TESTING.md](infra/TESTING.md) | Check that everything works before you deploy a change |
-| [docs/DESIGN.md](docs/DESIGN.md) | Understand the problem it solves and why it is built this way |
-| [docs/PLAN.md](docs/PLAN.md) | See what is planned next: CI, several models, vLLM and benchmarks |
+- [infra/README.md](infra/README.md): requirements, server deployment, key management, API use and troubleshooting
+- [infra/TESTING.md](infra/TESTING.md): checks to run before you deploy a change
+- [docs/DESIGN.md](docs/DESIGN.md): the problem, the design and how it compares with other options
+- [docs/PLAN.md](docs/PLAN.md): planned work, including CI, several models, vLLM and benchmarks
 
 ## Status
 
-Works today: one model on CPU through Ollama, per-key limits, TLS, a public allowlist of two routes, a local setup script and a test plan. GPU serving with vLLM, several models and published benchmarks are planned.
+The stack serves one model on CPU through Ollama. Per-key limits, TLS, the public route allowlist, the setup script and the test plan work. vLLM on GPU, several models and benchmarks are planned.
