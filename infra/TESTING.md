@@ -85,6 +85,7 @@ code -X POST $B/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY"
 | Ceiling enforced | `code -X POST $A/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d '{"rpm_limit":1000}'` | `400` |
 | Requests per minute | Send 22 short chats in a row (first command below) | 20 times `200`, then `429`. Only model calls count, so `/v1/models` never reaches the limit. |
 | One request at a time | Run two long chats at once with the same key (second command below) | One `200` and one `429` |
+| Overload refused | Run five long chats at once, each with its own key (fourth command below) | Two `200`, and three `429` within a second |
 | Reply length capped | Ask for a long essay without `max_tokens` | `200`, and `usage.completion_tokens` is at most 1024 |
 | Oversized reply refused | `code $B/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"qwen","max_tokens":100000,"messages":[{"role":"user","content":"hi"}]}'` | `429` straight away: the reply could exceed the key's token limit |
 | Context set | `podman exec llm-local-ollama-1 ollama ps` after any chat | `CONTEXT` is 8192 |
@@ -115,6 +116,16 @@ A prompt over the context limit. The master key has no token limit, so the conte
 ```sh
 python3 -c 'import json; print(json.dumps({"model":"qwen","max_tokens":5,"messages":[{"role":"user","content":"word "*9000}]}))' |
   code $A/v1/chat/completions -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d @-
+```
+
+Five chats at once, one key each. The keys are made first, so the chats start together:
+
+```sh
+for K in $(for i in 1 2 3 4 5; do python3 infra/setup_local.py key | grep -o 'sk-[A-Za-z0-9_-]*' | head -1; done); do
+  curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' $B/v1/chat/completions \
+    -H "Authorization: Bearer $K" -H 'Content-Type: application/json' \
+    -d '{"model":"qwen","max_tokens":300,"messages":[{"role":"user","content":"Write 200 words about the sea."}]}' &
+done; wait
 ```
 
 ## 7. HTTPS and headers
