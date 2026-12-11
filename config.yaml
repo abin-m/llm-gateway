@@ -4,7 +4,18 @@ model_list:
     litellm_params:
       model: ollama_chat/qwen2.5:1.5b
       api_base: http://ollama:11434
-      timeout: 300 # CPU inference is slow; avoid premature timeouts
+      # Default reply length for requests that don't set max_tokens.
+      max_tokens: 1024
+      # Upper bound on one request's time on the model, so one reply can't
+      # hold the only CPU slot for longer.
+      timeout: 120
+    model_info:
+      # Same as OLLAMA_CONTEXT_LENGTH in compose.yaml.
+      max_input_tokens: 8192
+
+router_settings:
+  # Reject prompts longer than max_input_tokens, before they reach the model.
+  enable_pre_call_checks: true
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
@@ -20,22 +31,25 @@ general_settings:
 
 litellm_settings:
   drop_params: true
-  request_timeout: 300
+  request_timeout: 120
   turn_off_message_logging: true # no prompt or reply content in logs
   json_logs: true
   set_verbose: false
 
   # Applied to every new key unless the admin sets something else.
+  # Token limits count prompt and reply tokens. A 2-CPU server produces
+  # roughly 1,000 to 2,000 tokens a minute in total, so these limits are
+  # near what one key could use. Replace with benchmark figures.
   default_key_generate_params:
     models: ["qwen"]
     duration: "30d"
     rpm_limit: 20
-    tpm_limit: 20000
+    tpm_limit: 4000
     max_parallel_requests: 1
 
   # Hard ceiling: key requests above these are rejected, even from the admin.
   upperbound_key_generate_params:
     duration: "90d"
     rpm_limit: 60
-    tpm_limit: 100000
+    tpm_limit: 10000
     max_parallel_requests: 2
