@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --b: #8884; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+header, form { display: flex; flex-wrap: wrap; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--b); align-items: center; }
+form { border-top: 1px solid var(--b); border-bottom: 0; flex-wrap: nowrap; }
+input, select, textarea, button { font: inherit; padding: .45rem .6rem; border: 1px solid var(--b); border-radius: 6px; background: transparent; color: inherit; }
+#key { flex: 1; min-width: 12rem; }
+#prompt { flex: 1; resize: none; height: 3rem; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+#log { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
+.msg { max-width: 75ch; padding: .6rem .8rem; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.user { align-self: flex-end; background: #3b82f622; }
+.assistant { align-self: flex-start; background: #8881; }
+.error { align-self: center; color: #dc2626; }
+#status { font-size: .85rem; opacity: .7; }

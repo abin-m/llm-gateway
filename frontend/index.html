@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM chat</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <input id="key" type="password" placeholder="Your API key (sk-...)" autocomplete="off" spellcheck="false">
+  <select id="model" aria-label="Model"></select>
+  <button id="load" type="button">Connect</button>
+  <button id="forget" type="button">Forget key</button>
+  <button id="clear" type="button">New chat</button>
+  <span id="status" role="status"></span>
+</header>
+
+<main id="log" aria-live="polite"></main>
+
+<form id="chat">
+  <textarea id="prompt" placeholder="Ask something. Enter sends, Shift+Enter adds a line." disabled></textarea>
+  <button id="send" disabled>Send</button>
+</form>
+</body>
+</html>
