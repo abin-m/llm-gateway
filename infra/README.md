@@ -1,0 +1,177 @@
+# LLM inference with API keys
+
+This project runs a language model on your own server and lets people use it with API keys. Each person gets their own key, with its own limits and expiry date. They call the model through an OpenAI-compatible API or a small chat page in the browser.
+
+You can run it on your laptop to try it out, or on a Linux server for real use.
+
+## How it fits together
+
+| Service | What it does | Reachable from |
+|---|---|---|
+| Caddy | HTTPS, security headers, serves the chat page, and forwards only `/v1/chat/completions` and `/v1/models` | The internet, ports 80 and 443 |
+| LiteLLM | Checks API keys, applies per-key limits, records usage, and hosts the admin UI | Caddy, and `127.0.0.1` on the server for admin |
+| Ollama | Runs the model (Qwen 2.5, 1.5B) | LiteLLM only |
+| Postgres | Stores hashed keys and usage | LiteLLM only |
+
+The admin UI and key management never reach the internet. You open them through an SSH tunnel.
+
+The files you edit are in the repository root: `compose.yaml` (services), `config.yaml` (model and key limits) and `Caddyfile` (public routes and headers). The chat page is in `frontend/`.
+
+## Requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| CPU | 2 cores | 4 cores |
+| Memory | 4 GB for containers | 8 GB |
+| Free disk | 15 GB | 25 GB |
+| CPU type | x86-64, or Apple Silicon for local testing | x86-64 for servers |
+
+The disk holds about 7 GB of container images and 1 GB for the model. A GPU is optional. The model serves one request at a time. With 4 cores of an Apple Silicon laptop it writes about 55 words a second. Expect it to be slower on 2 cores.
+
+Software:
+
+- Podman 4 or later with `podman compose`, or Docker with Compose v2
+- Python 3.9 or later, for the local setup script
+- On a server: a domain name you control, and ports 80 and 443 open
+
+On macOS or Windows, Podman and Docker run containers in a virtual machine. Give that machine at least the minimum CPU and memory above. With Podman: `podman machine set --cpus 4 --memory 8192`.
+
+## Run it on your laptop
+
+The setup script checks the requirements, creates a `.env.local` file with random secrets, starts everything, and creates your first API key.
+
+```sh
+python3 infra/setup_local.py up
+```
+
+The first run downloads about 8 GB, so it takes a while. When it finishes, it prints:
+
+- the chat page address, by default `https://localhost:8443`
+- the admin UI address, by default `http://localhost:4000/ui`
+- a new API key and a `curl` command to test it
+
+If a default port is taken, the script picks the next free one and saves it in `.env.local`.
+
+The chat page uses a self-signed certificate, so your browser shows a warning. Accept it to continue. Paste the API key into the page and select Connect.
+
+Other commands:
+
+```sh
+python3 infra/setup_local.py key     # create another API key
+python3 infra/setup_local.py down    # stop; keys and the model are kept
+python3 infra/setup_local.py reset   # stop and delete all local data and .env.local
+```
+
+To check that everything works before you deploy a change, follow the [local test plan](TESTING.md).
+
+## Deploy to a server
+
+These steps are for a Linux server with Podman. With Docker, use `docker compose` in place of `podman compose`.
+
+1. Point your domain's DNS A record at the server. Caddy needs this to get a certificate from Let's Encrypt on first start.
+
+2. Allow only ports 22, 80 and 443 in the server's firewall. Allow port 22 only from your own IP address.
+
+3. Rootless Podman cannot use ports below 1024 by default. Allow ports 80 and 443:
+
+   ```sh
+   echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/90-unprivileged-ports.conf
+   sudo sysctl --system
+   ```
+
+4. Copy the repository to the server. Create `.env` from the example and fill in every value:
+
+   ```sh
+   cp .env.example .env
+   chmod 600 .env
+   openssl rand -hex 32   # run once per secret
+   ```
+
+   `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY` must start with `sk-`. Never change `LITELLM_SALT_KEY` after the first start.
+
+5. Start the stack:
+
+   ```sh
+   podman compose up -d
+   ```
+
+   The first start downloads the images and the model.
+
+6. Check that it works. Both commands should print 404:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' https://your-domain/ui
+   curl -s -o /dev/null -w '%{http_code}\n' https://your-domain/key/generate
+   ```
+
+To keep the stack running after a reboot, enable Podman's restart service: `systemctl --user enable podman-restart.service` and `loginctl enable-linger $USER`.
+
+## Manage API keys
+
+Open an SSH tunnel to the server, then open the admin UI in your browser:
+
+```sh
+ssh -L 4000:127.0.0.1:4000 your-server
+```
+
+Go to `http://localhost:4000/ui` and log in with `UI_USERNAME` and `UI_PASSWORD` from `.env`. Under Virtual Keys you can create, limit and delete keys, and see each key's usage.
+
+A new key gets these limits unless you set others:
+
+| Limit | Default | Highest allowed |
+|---|---|---|
+| Expiry | 30 days | 90 days |
+| Requests per minute | 20 | 60 |
+| Tokens per minute | 20,000 | 100,000 |
+| Requests at once | 1 | 2 |
+
+LiteLLM refuses to create a key above the highest values. Change both columns in `config.yaml`.
+
+Give each person or app their own key. Never put the master key in the chat page or share it.
+
+## Use the API
+
+The API follows the OpenAI chat format, so any OpenAI client library works. Set the base URL to `https://your-domain/v1` and use your API key. Keep the key in an environment variable, not in code:
+
+```sh
+export LLM_API_KEY=sk-...   # your key
+curl https://your-domain/v1/chat/completions \
+  -H "Authorization: Bearer $LLM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "qwen", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+In Python:
+
+```python
+import os
+
+from openai import OpenAI
+
+client = OpenAI(base_url="https://your-domain/v1", api_key=os.environ["LLM_API_KEY"])
+reply = client.chat.completions.create(model="qwen", messages=[{"role": "user", "content": "Hello"}])
+print(reply.choices[0].message.content)
+```
+
+## Look after it
+
+| Task | Command |
+|---|---|
+| See service status | `podman compose ps` |
+| Read logs | `podman compose logs -f litellm` |
+| Back up keys and usage | `podman compose exec db pg_dump -U litellm litellm > backup.sql` |
+| Update an image | Change its version in `compose.yaml`, then `podman compose up -d` |
+
+To change the model, edit its name in both `compose.yaml` (the `ollama-pull` command) and `config.yaml`. Then run `podman compose up -d` and `podman compose restart litellm`.
+
+Ollama keeps its internet access only to download models. Once the model is downloaded, you can remove the `egress` network from the `ollama` service in `compose.yaml` to cut it off.
+
+## Troubleshooting
+
+LiteLLM keeps restarting on an Apple Silicon Mac. LiteLLM's ARM images crash in this environment. The setup script pulls the x86 image instead. If you start the stack another way, run `podman pull --platform linux/amd64 ghcr.io/berriai/litellm:v1.113.2` first.
+
+The chat page shows "Rate limit or server busy". The key reached its per-minute limit, or 8 requests are already running. Wait a minute, or raise the limits for that key in the admin UI.
+
+Requests fail after 5 minutes. Requests waited too long behind others. The model handles one request at a time on CPU, so many users at once need more CPU cores or a GPU.
+
+Caddy fails to get a certificate. Check that the domain's DNS points at the server and that ports 80 and 443 are open. Read the reason with `podman compose logs caddy`.
