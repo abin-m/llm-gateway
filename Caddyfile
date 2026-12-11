@@ -1,0 +1,51 @@
+{
+	email {$ACME_EMAIL}
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Cross-Origin-Opener-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Only inference is public. LiteLLM's admin UI, key management,
+	# spend and docs routes are never reachable from the internet.
+	@inference {
+		method GET POST
+		path /v1/chat/completions /v1/models
+	}
+	handle @inference {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy litellm:4000 {
+			flush_interval -1 # stream tokens as they arrive
+		}
+	}
+
+	# Everything else: the static chat page, or 404.
+	handle {
+		root * /srv
+		file_server
+	}
+
+	# Caddy redacts the Authorization header in logs by default.
+	log {
+		output stdout
+		format json
+	}
+}

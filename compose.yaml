@@ -1,0 +1,174 @@
+# LLM inference behind API keys, for production.
+#
+#   Internet --443--> Caddy (TLS, security headers, route allowlist)
+#                       |  only /v1/chat/completions and /v1/models
+#                       v
+#                     LiteLLM (API keys, per-key limits) --> Ollama (model)
+#                       |
+#                       v
+#                     Postgres (hashed keys, usage)
+#
+# Sized for a host with 2 CPUs and 8 GB of memory. See infra/README.md.
+#
+# First start:
+#   cp .env.example .env && chmod 600 .env   # then fill in every value
+#   podman compose up -d
+#
+# Admin UI and key management are NOT on the internet. Reach them over SSH:
+#   ssh -L 4000:127.0.0.1:4000 <server>   then open http://localhost:4000/ui
+#
+# To switch model: change it in BOTH the ollama-pull command below
+# and config.yaml, then: podman compose up -d && podman compose restart litellm
+
+x-hardened: &hardened
+  # "always": podman-restart.service only restarts these after a reboot.
+  restart: always
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  pids_limit: 512
+
+services:
+  caddy:
+    <<: *hardened
+    image: docker.io/library/caddy:2.11.9-alpine
+    depends_on:
+      litellm:
+        condition: service_healthy
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    mem_limit: 256m
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp" # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - ./frontend:/srv:ro,Z
+      - caddy-data:/data:Z # TLS certificates: keep this volume
+      - caddy-config:/config:Z
+    tmpfs:
+      - /tmp
+    networks:
+      - edge
+
+  litellm:
+    <<: *hardened
+    # v1.111+ runs as a non-root user (65532) by default.
+    image: ghcr.io/berriai/litellm:v1.113.2
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    mem_limit: 1536m
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set LITELLM_SALT_KEY in .env}
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@db:5432/litellm
+      # Admin UI login. Without UI_PASSWORD the master key would be the password.
+      UI_USERNAME: ${UI_USERNAME:-admin}
+      UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
+      LITELLM_MODE: PRODUCTION # do not load a .env from inside the container
+      LITELLM_LOG: ERROR
+      JSON_LOGS: "True"
+      NO_DOCS: "True"
+      NO_REDOC: "True"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True" # no fetch from GitHub at startup
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro,Z
+    ports:
+      # Admin access only, through an SSH tunnel. Never change to 0.0.0.0.
+      - "127.0.0.1:${ADMIN_PORT:-4000}:4000"
+    healthcheck:
+      # Shell form: Podman splits exec-form arguments on spaces.
+      test:
+        - CMD-SHELL
+        - python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/readiness', timeout=5)"
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - edge
+      - backend
+
+  ollama:
+    <<: *hardened
+    image: docker.io/ollama/ollama:0.40.21
+    mem_limit: 5g
+    # No "ports:". Ollama has no auth; only LiteLLM can reach it.
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: "1" # 2 vCPUs: one request at a time
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MAX_QUEUE: "16" # reject rather than queue for many minutes
+      OLLAMA_KEEP_ALIVE: 30m
+    volumes:
+      - ollama-data:/root/.ollama:Z
+    # GPU (not on free tier). Needs nvidia-container-toolkit and a CDI spec.
+    # devices:
+    #   - nvidia.com/gpu=all
+    networks:
+      - backend
+      - egress # only to download models; remove after the first pull to lock it down
+
+  # One-shot job: waits for Ollama, pulls the model, then exits.
+  ollama-pull:
+    <<: *hardened
+    image: docker.io/ollama/ollama:0.40.21
+    restart: "no"
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ollama list >/dev/null 2>&1; do echo "waiting for ollama..."; sleep 2; done
+        ollama pull qwen2.5:1.5b
+    networks:
+      - backend
+
+  db:
+    <<: *hardened
+    image: docker.io/library/postgres:16.16-alpine
+    # The entrypoint fixes data-dir ownership, then drops to the postgres user.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data:Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+
+volumes:
+  ollama-data:
+  pg-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  edge: {} # Caddy <-> internet, Caddy <-> LiteLLM
+  backend:
+    internal: true # LiteLLM, Ollama, Postgres: no route to the internet
+  egress: {} # lets Ollama download models
