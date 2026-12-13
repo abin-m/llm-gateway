@@ -20,7 +20,7 @@ The first run downloads about 8 GB. The script then prints the chat page address
 - [infra/TESTING.md](infra/TESTING.md): the automated tests and the manual checks to run before you deploy a change
 - [docs/DESIGN.md](docs/DESIGN.md): the problem, the design and how it compares with other options
 - [benchmarks/usecases.py](benchmarks/usecases.py): measures chat, document summaries, batch jobs, tool calls and several users at once against a running local stack
-- [docs/PLAN.md](docs/PLAN.md): planned work, including several models, vLLM and benchmarks
+- [docs/PLAN.md](docs/PLAN.md): planned work: vLLM, benchmarks, the server deploy and operations, and what each costs on AWS
 
 ## Status
 
