@@ -40,19 +40,20 @@ litellm_settings:
   set_verbose: false
 
   # Applied to every new key unless the admin sets something else.
-  # Token limits count prompt and reply tokens. A 2-CPU server produces
-  # roughly 1,000 to 2,000 tokens a minute in total, so these limits are
-  # near what one key could use. Replace with benchmark figures.
+  # Token limits count prompt and reply tokens, and a request is refused if
+  # its prompt plus max_tokens could pass the limit. The default must fit a
+  # full context (max_input_tokens) plus a reply, or long prompts always get
+  # 429. max_parallel_requests, not tpm, protects the CPU.
   default_key_generate_params:
     models: ["qwen"]
     duration: "30d"
     rpm_limit: 20
-    tpm_limit: 4000
+    tpm_limit: 20000
     max_parallel_requests: 1
 
   # Hard ceiling: key requests above these are rejected, even from the admin.
   upperbound_key_generate_params:
     duration: "90d"
     rpm_limit: 60
-    tpm_limit: 10000
+    tpm_limit: 100000
     max_parallel_requests: 2

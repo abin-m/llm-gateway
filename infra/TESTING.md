@@ -81,7 +81,7 @@ code -X POST $B/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY"
 
 | Check | Command | Expect |
 |---|---|---|
-| Defaults apply | `curl -s -X POST $A/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d '{}'` | `models` is `["qwen"]`, `rpm_limit` 20, `tpm_limit` 4000, `max_parallel_requests` 1, and `expires` is 30 days away |
+| Defaults apply | `curl -s -X POST $A/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d '{}'` | `models` is `["qwen"]`, `rpm_limit` 20, `tpm_limit` 20000, `max_parallel_requests` 1, and `expires` is 30 days away |
 | Ceiling enforced | `code -X POST $A/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' -d '{"rpm_limit":1000}'` | `400` |
 | Requests per minute | Send 22 short chats in a row (first command below) | 20 times `200`, then `429`. Only model calls count, so `/v1/models` never reaches the limit. |
 | One request at a time | Run two long chats at once with the same key (second command below) | One `200` and one `429` |
@@ -89,6 +89,7 @@ code -X POST $B/key/generate -H "Authorization: Bearer $LITELLM_MASTER_KEY"
 | Reply length capped | Ask for a long essay without `max_tokens` | `200`, and `usage.completion_tokens` is at most 1024 |
 | Oversized reply refused | `code $B/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model":"qwen","max_tokens":100000,"messages":[{"role":"user","content":"hi"}]}'` | `429` straight away: the reply could exceed the key's token limit |
 | Context set | `podman exec llm-local-ollama-1 ollama ps` after any chat | `CONTEXT` is 8192 |
+| Full-context prompt accepted | `python3 benchmarks/usecases.py`, then read `summarise_5500_words` | `status` 200 |
 | Long prompt refused | Send a prompt of about 9,000 tokens with the master key on `$A` (third command below) | `400` with `ContextWindowExceededError`, in under a second |
 
 Use a new key for each of these checks, from `python3 infra/setup_local.py key`, so one check's limit does not affect the next.

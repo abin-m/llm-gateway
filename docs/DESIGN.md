@@ -312,7 +312,7 @@ The benchmarks answer the questions a potential adopter asks: how fast it is, ho
 
 ### First data point
 
-On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama produced 129 tokens in 2.2 seconds through the gateway, about 60 tokens a second for one user. This is a single run. The benchmarks replace it with repeated, recorded measurements.
+On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama wrote about 49 tokens a second for one user through the gateway, with the first token in about 0.1 seconds (median of three runs). The gateway added about 22 ms to a short request compared with calling Ollama directly. The benchmarks replace these with repeated, recorded measurements.
 
 ### Sharing with the community
 
@@ -326,7 +326,7 @@ On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama 
 
 - Only `/v1/chat/completions` and `/v1/models` are public. Everything else returns 404.
 - TLS with HSTS. A strict Content Security Policy on the chat page.
-- Postgres and the runtimes have no route to the internet. Ollama can reach the internet only to download models, and that access can be removed afterwards.
+- Postgres and the runtimes have no route to the internet. Ollama can reach the internet so that it can download models. Remove its `egress` network after the download to close that route.
 - Containers drop all Linux privileges except those they need. LiteLLM runs as non-root, and Caddy has a read-only filesystem.
 - Keys have default limits and a ceiling that even the admin can't exceed. Keys expire after 30 days by default.
 - Prompts and replies are not written to logs or the database.

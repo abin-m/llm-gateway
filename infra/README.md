@@ -26,7 +26,7 @@ The files you edit are in the repository root: `compose.yaml` (services), `confi
 
 The container images take about 7 GB and the model about 1 GB.
 
-The model runs on CPU and serves one request at a time. On 4 cores of an Apple Silicon laptop it writes about 55 words a second. It is slower on 2 cores.
+The model runs on CPU and serves one request at a time. On 4 cores of an Apple Silicon laptop it writes about 50 tokens a second, and the first token arrives in under 0.2 seconds. It is slower on 2 cores.
 
 Software:
 
@@ -176,6 +176,7 @@ Ollama has internet access only so it can download models. After the download, y
 | Symptom | Cause | Fix |
 |---|---|---|
 | LiteLLM keeps restarting on an Apple Silicon Mac | LiteLLM's ARM image crashes there with an illegal instruction | Use the setup script, which pulls the x86 image. Without the script, run `podman pull --platform linux/amd64 ghcr.io/berriai/litellm:v1.113.2` first. |
-| The chat page shows "Rate limit or server busy" | The key passed its per-minute limit, or 8 requests are already running | Wait a minute, or raise the key's limits in the admin UI |
-| Requests fail after 5 minutes | They waited too long behind other requests, because the model serves one at a time | Add CPU cores, or reduce how many people use it at once |
+| The chat page shows "Rate limit or server busy" | The key passed its per-minute limit, or 2 requests are already running | Wait a minute, or raise the key's limits in the admin UI |
+| A long prompt gets `429` with `Limit type: tokens`, and retrying never helps | The prompt plus `max_tokens` would pass the key's tokens-per-minute limit. Keys made before the limit was raised to 20,000 still have 4,000, which fits prompts of only about 3,000 tokens. | Raise the key's `tpm_limit` in the admin UI |
+| A request fails after 2 minutes | The reply took longer than the 120-second `timeout` in `config.yaml` | Set a lower `max_tokens`, or add CPU cores |
 | Caddy gets no certificate | DNS does not point at the server, or ports 80 and 443 are closed | Fix DNS or the firewall, then read the reason with `podman compose logs caddy` |
