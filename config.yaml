@@ -14,7 +14,7 @@ general_settings:
 
 litellm_settings:
   drop_params: true
-  request_timeout: 120
+  request_timeout: 300 # upper bound; each model sets its own timeout
   turn_off_message_logging: true # no prompt or reply content in logs
   json_logs: true
   set_verbose: false
