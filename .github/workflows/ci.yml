@@ -14,6 +14,8 @@ jobs:
     # Placeholder values, so compose.yaml and the Caddyfile resolve without a .env.
     # Not in the integration job: shell variables override the stack's .env.local.
     env:
+      COMPOSE_PROFILES: cpu
+      MODEL_PROFILE: cpu
       DOMAIN: localhost
       ACME_EMAIL: ci@example.com
       POSTGRES_PASSWORD: ci
@@ -38,6 +40,8 @@ jobs:
   images:
     runs-on: ubuntu-24.04
     env:
+      COMPOSE_PROFILES: cpu
+      MODEL_PROFILE: cpu
       DOMAIN: localhost
       ACME_EMAIL: ci@example.com
       POSTGRES_PASSWORD: ci
