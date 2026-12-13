@@ -13,7 +13,7 @@ import threading
 from datetime import datetime, timezone
 
 import pytest
-from conftest import INSECURE, MODEL, MODELS, ROOT, Response, Stack, request, setup_local
+from conftest import FALLBACKS, INSECURE, MODEL, MODELS, ROOT, Response, Stack, request, setup_local
 
 LONG_CHAT = "Write 200 words about the sea."
 
@@ -67,7 +67,9 @@ def test_no_restarts(stack: Stack) -> None:
 def test_list_models(stack: Stack) -> None:
     response = request(f"{stack.public}/v1/models", key=stack.new_key())
     assert response.status == 200
-    assert sorted(model["id"] for model in response.json()["data"]) == MODELS
+    # A new key can call every model its profile serves, fallbacks included.
+    expected = MODELS + FALLBACKS if stack.env.get("MODEL_PROFILE") == "gpu" else MODELS
+    assert sorted(model["id"] for model in response.json()["data"]) == sorted(expected)
 
 
 @pytest.mark.parametrize("model", ["chat", "chat-small"])
@@ -91,6 +93,23 @@ def test_streaming(stack: Stack) -> None:
     assert lines[-1] == "data: [DONE]"
 
 
+def test_chat_falls_back_to_ollama(stack: Stack) -> None:
+    if stack.env.get("MODEL_PROFILE") != "gpu":
+        pytest.skip("only the gpu profile has fallbacks")
+    # With vLLM running, stop it for this test. Without it, every chat already falls back.
+    running = bool(stack.compose("ps", "-q", "vllm-chat").stdout.strip())
+    if running:
+        stack.compose("stop", "vllm-chat")
+    try:
+        response = stack.chat(stack.new_key(), "hi", max_tokens=5)
+        assert response.status == 200, response.body[:300]
+        headers = {name.lower(): value for name, value in response.headers.items()}
+        assert headers["x-litellm-model-api-base"] == "http://ollama:11434"
+    finally:
+        if running:
+            stack.compose("up", "-d", "--wait", "--no-deps", "vllm-chat")
+
+
 # 4. Authentication
 
 
@@ -107,7 +126,7 @@ def test_deleted_key_refused(stack: Stack) -> None:
 
 
 def test_key_limited_to_its_models(stack: Stack) -> None:
-    key = stack.new_key(models=["chat-small"])
+    key = stack.new_key(models=["chat-small", "chat-small-fallback"])
     assert stack.chat(key, "hi", max_tokens=1, model="chat-small").status == 200
     assert stack.chat(key, "hi", max_tokens=1, model="chat").status in (401, 403)
 
@@ -132,7 +151,7 @@ def test_default_limits(stack: Stack) -> None:
     assert response.status == 200
     key = response.json()
     stack.keys.append(key["key"])
-    assert sorted(key["models"]) == MODELS
+    assert key["models"] == ["standard"]
     assert (key["rpm_limit"], key["tpm_limit"], key["max_parallel_requests"]) == (20, 20000, 1)
     expires = datetime.fromisoformat(key["expires"].replace("Z", "+00:00"))
     days = (expires - datetime.now(timezone.utc)).total_seconds() / 86400
@@ -156,9 +175,13 @@ def test_one_request_at_a_time(stack: Stack) -> None:
 
 
 def test_overload_refused(stack: Stack) -> None:
-    keys = [stack.new_key() for _ in range(5)]
+    if stack.vllm_down():
+        pytest.skip("vLLM is not running")
+    # Fill chat and its fallback, if the profile has one, then send three more.
+    served = stack.parallel_limit("chat") + stack.parallel_limit("chat-fallback")
+    keys = [stack.new_key() for _ in range(served + 3)]
     results = parallel([lambda k=key: stack.chat(k, LONG_CHAT, max_tokens=300) for key in keys])
-    assert sorted(r.status for r in results) == [200, 200, 429, 429, 429]
+    assert sorted(r.status for r in results) == [200] * served + [429] * 3
     assert max(r.seconds for r in results if r.status == 429) < 5
 
 
@@ -189,6 +212,8 @@ def test_full_context_prompt_accepted(stack: Stack) -> None:
 
 
 def test_long_prompt_refused(stack: Stack) -> None:
+    if stack.vllm_down():
+        pytest.skip("vLLM is not running, so the client gets the connection error")
     # The master key has no token limit, so the context check is the one that applies.
     body = {"model": MODEL, "max_tokens": 5, "messages": [{"role": "user", "content": "word " * 9000}]}
     response = request(f"{stack.admin}/v1/chat/completions", body, stack.master)
