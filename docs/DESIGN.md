@@ -65,7 +65,7 @@ What is missing in each case is authentication, limits, usage records and one sh
 
 This project combines LiteLLM, Ollama, vLLM, Caddy and Postgres, and adds what none of them provides alone:
 
-- TLS, a public allowlist of two routes, separate networks, non-root containers, and key limits with a ceiling.
+- TLS, a public allowlist of three routes, separate networks, non-root containers, and key limits with a ceiling.
 - One command for local setup, and documented steps for production.
 - Tests for security and function, run in CI on every change.
 - Benchmarks published with their method, so readers can compare numbers.
@@ -129,7 +129,7 @@ flowchart LR
     vllm[vLLM<br/>GPU profile]
   end
 
-  caddy -->|/v1/chat/completions<br/>/v1/models| litellm
+  caddy -->|/v1/chat/completions<br/>/v1/embeddings<br/>/v1/models| litellm
   litellm --> db
   litellm --> ollama
   litellm --> vllm
@@ -141,15 +141,15 @@ flowchart LR
 | Caddy | TLS certificates, security headers, public route allowlist, the static chat page | Yes |
 | LiteLLM | API key checks, per-key limits, usage records, routing model names to runtimes, fallbacks | Yes, without fallbacks |
 | Postgres | Hashed keys, teams, usage | Yes |
-| Ollama | CPU inference, many small models, loading on demand | Yes, one model |
+| Ollama | CPU inference, many small models, loading on demand | Yes, three models |
 | vLLM | GPU inference with continuous batching, one model per service | Planned |
 | Chat page | Lets someone without code try a key | Yes, optional |
 
-A request goes from the client over HTTPS to Caddy. Caddy passes only the two inference routes to LiteLLM. LiteLLM checks the key and its limits, picks a runtime for the requested model name, and streams the reply back.
+A request goes from the client over HTTPS to Caddy. Caddy passes only the three inference routes to LiteLLM. LiteLLM checks the key and its limits, picks a runtime for the requested model name, and streams the reply back.
 
 ## Runtimes: Ollama and vLLM
 
-Status: Ollama runs today. vLLM and the profiles below are planned.
+Status: Ollama runs today, in the `cpu` profile. vLLM and the `gpu` profile are planned.
 
 | | Ollama | vLLM |
 |---|---|---|
@@ -172,7 +172,7 @@ Each profile has its own LiteLLM model file, `config/models.cpu.yaml` or `config
 
 ## Serving several models
 
-Status: planned. Today the stack serves one model, named `qwen`.
+Status: `chat`, `chat-small` and `embed` run on the CPU profile. `code` and the GPU profile are planned.
 
 ### Logical model names
 
@@ -324,7 +324,7 @@ On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama 
 
 `infra/README.md` and `infra/TESTING.md` give the full detail.
 
-- Only `/v1/chat/completions` and `/v1/models` are public. Everything else returns 404.
+- Only `/v1/chat/completions`, `/v1/embeddings` and `/v1/models` are public. Everything else returns 404.
 - TLS with HSTS. A strict Content Security Policy on the chat page.
 - Postgres and the runtimes have no route to the internet. Ollama can reach the internet so that it can download models. Remove its `egress` network after the download to close that route.
 - Containers drop all Linux privileges except those they need. LiteLLM runs as non-root, and Caddy has a read-only filesystem.

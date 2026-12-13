@@ -6,14 +6,14 @@ This guide covers running the stack on a laptop or a Linux server, managing API 
 
 | Service | What it does | Reachable from |
 |---|---|---|
-| Caddy | HTTPS, security headers, serves the chat page, and forwards only `/v1/chat/completions` and `/v1/models` | The internet, ports 80 and 443 |
+| Caddy | HTTPS, security headers, serves the chat page, and forwards only `/v1/chat/completions`, `/v1/embeddings` and `/v1/models` | The internet, ports 80 and 443 |
 | LiteLLM | Checks API keys, applies per-key limits, records usage, and hosts the admin UI | Caddy, and `127.0.0.1` on the server for admin |
-| Ollama | Runs the model (Qwen 2.5, 1.5B) | LiteLLM only |
+| Ollama | Runs the models | LiteLLM only |
 | Postgres | Stores hashed keys and usage | LiteLLM only |
 
 The admin UI and key management are not reachable from the internet. You open them through an SSH tunnel, as described in [Manage API keys](#manage-api-keys).
 
-The files you edit are in the repository root: `compose.yaml` (services), `config.yaml` (model and key limits) and `Caddyfile` (public routes and headers). The chat page is in `frontend/`.
+The files you edit are in the repository root: `compose.yaml` (services), `config.yaml` (key limits), `config/models.cpu.yaml` (models) and `Caddyfile` (public routes and headers). The chat page is in `frontend/`.
 
 ## Requirements
 
@@ -24,9 +24,9 @@ The files you edit are in the repository root: `compose.yaml` (services), `confi
 | Free disk | 15 GB | 25 GB |
 | CPU type | x86-64, or Apple Silicon for local testing | x86-64 for servers |
 
-The container images take about 7 GB and the model about 1 GB.
+The container images take about 7 GB and the models about 1.7 GB.
 
-The model runs on CPU and serves one request at a time. On 4 cores of an Apple Silicon laptop it writes about 50 tokens a second, and the first token arrives in under 0.2 seconds. It is slower on 2 cores.
+Each model runs on CPU and serves one request at a time. With `chat` on 4 cores of an Apple Silicon laptop it writes about 50 tokens a second, and the first token arrives in under 0.2 seconds. It is slower on 2 cores.
 
 Software:
 
@@ -143,8 +143,10 @@ export LLM_API_KEY=sk-...   # your key
 curl https://your-domain/v1/chat/completions \
   -H "Authorization: Bearer $LLM_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "qwen", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "chat", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
+
+Embeddings use `/v1/embeddings` with the model `embed`.
 
 In Python:
 
@@ -154,9 +156,32 @@ import os
 from openai import OpenAI
 
 client = OpenAI(base_url="https://your-domain/v1", api_key=os.environ["LLM_API_KEY"])
-reply = client.chat.completions.create(model="qwen", messages=[{"role": "user", "content": "Hello"}])
+reply = client.chat.completions.create(model="chat", messages=[{"role": "user", "content": "Hello"}])
 print(reply.choices[0].message.content)
 ```
+
+## Models
+
+Clients choose a model by name. The names stay the same when the model behind them changes.
+
+| Name | Use | Model on the CPU profile |
+|---|---|---|
+| `chat` | General chat | Qwen 2.5, 1.5B |
+| `chat-small` | Fast, simple tasks such as classification and extraction | Qwen 2.5, 0.5B |
+| `embed` | Embeddings for search | nomic-embed-text v1.5 |
+
+A new key can use all three. To limit a key to some of them, set its models in the admin UI.
+
+Two settings in `.env` choose what runs. `COMPOSE_PROFILES` chooses the runtime, and `MODEL_PROFILE` chooses the model list, `config/models.<MODEL_PROFILE>.yaml`. The only profile today is `cpu`, which runs Ollama.
+
+Ollama keeps one model in memory and loads another when a request asks for it. The first request after a switch waits a few seconds for the load. On a host with 8 GB or more, set `OLLAMA_MAX_LOADED_MODELS` to `3` in `compose.yaml` to keep all three loaded.
+
+To add a model, or change the one behind a name:
+
+1. Add or edit its entry in `config/models.cpu.yaml`. Copy an existing entry, keep `max_input_tokens` equal to `OLLAMA_CONTEXT_LENGTH` in `compose.yaml`, and set `mode: embedding` for an embedding model.
+2. Add an `ollama pull` line for it to the `ollama-pull` command in `compose.yaml`.
+3. For a new name, add it to `models` under `default_key_generate_params` in `config.yaml`. Existing keys keep their own list. Change those in the admin UI.
+4. Run `podman compose up -d`, then `podman compose restart litellm`.
 
 ## Routine tasks
 
@@ -167,8 +192,6 @@ print(reply.choices[0].message.content)
 | Back up keys and usage | `podman compose exec db pg_dump -U litellm litellm > backup.sql` |
 | Update an image | Change its version in `compose.yaml`, then `podman compose up -d` |
 
-To change the model, edit its name in both `compose.yaml` (the `ollama-pull` command) and `config.yaml`. Then run `podman compose up -d` and `podman compose restart litellm`.
-
 Ollama has internet access only so it can download models. After the download, you can remove the `egress` network from the `ollama` service in `compose.yaml`.
 
 ## Troubleshooting
@@ -178,5 +201,5 @@ Ollama has internet access only so it can download models. After the download, y
 | LiteLLM keeps restarting on an Apple Silicon Mac | LiteLLM's ARM image crashes there with an illegal instruction | Use the setup script, which pulls the x86 image. Without the script, run `podman pull --platform linux/amd64 ghcr.io/berriai/litellm:v1.113.2` first. |
 | The chat page shows "Rate limit or server busy" | The key passed its per-minute limit, or 2 requests are already running | Wait a minute, or raise the key's limits in the admin UI |
 | A long prompt gets `429` with `Limit type: tokens`, and retrying never helps | The prompt plus `max_tokens` would pass the key's tokens-per-minute limit. Keys made before the limit was raised to 20,000 still have 4,000, which fits prompts of only about 3,000 tokens. | Raise the key's `tpm_limit` in the admin UI |
-| A request fails after 2 minutes | The reply took longer than the 120-second `timeout` in `config.yaml` | Set a lower `max_tokens`, or add CPU cores |
+| A request fails after 2 minutes | The reply took longer than the 120-second `timeout` in `config/models.cpu.yaml` | Set a lower `max_tokens`, or add CPU cores |
 | Caddy gets no certificate | DNS does not point at the server, or ports 80 and 443 are closed | Fix DNS or the firewall, then read the reason with `podman compose logs caddy` |

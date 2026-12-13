@@ -17,7 +17,7 @@ Run these before you hand back a change:
 uvx ruff check . && uvx ruff format --check . && uvx yamllint --strict .
 ```
 
-After a change to `compose.yaml`, `config.yaml` or `Caddyfile`, also run the stack and measure it, then stop it:
+After a change to `compose.yaml`, `config.yaml`, `config/` or `Caddyfile`, also run the stack and measure it, then stop it:
 
 ```sh
 python3 infra/setup_local.py up
@@ -30,9 +30,10 @@ Then run the manual checks in [infra/TESTING.md](infra/TESTING.md) that cover wh
 
 ## Rules that are easy to break
 
-- Three settings must agree. `OLLAMA_CONTEXT_LENGTH` in `compose.yaml` equals `max_input_tokens` in `config.yaml`. The default `tpm_limit` is at least `max_input_tokens` plus the default `max_tokens`. If it is lower, long prompts always get 429.
+- Three settings must agree. `OLLAMA_CONTEXT_LENGTH` in `compose.yaml` equals each `max_input_tokens` in `config/models.cpu.yaml`. The default `tpm_limit` is at least `max_input_tokens` plus the default `max_tokens`. If it is lower, long prompts always get 429.
 - The LiteLLM admin port binds to `127.0.0.1` only. Ollama and Postgres publish no ports.
 - Caddy forwards only the routes in its `@inference` matcher. Opening a route is a security decision: add it to the route tests in `tests/test_stack.py`.
+- Clients use the model names in `config/models.*.yaml`. Every profile serves the same names. A model in `config/models.cpu.yaml` must also be in the `ollama-pull` command.
 - Pin every image to an exact version.
 - Never commit `.env` or `.env.local`. Never write a key, prompt or reply to a log.
 - Key limits appear in `config.yaml`, `infra/README.md` and `tests/test_stack.py`. Change all three together.
