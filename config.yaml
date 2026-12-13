@@ -1,13 +1,7 @@
-# The model list for MODEL_PROFILE, mounted next to this file by compose.yaml.
+# The model list and router settings for MODEL_PROFILE, mounted next to this
+# file by compose.yaml. An included top-level key replaces the one here.
 include:
   - models.yaml
-
-router_settings:
-  # Reject prompts longer than a model's max_input_tokens, before they reach it.
-  enable_pre_call_checks: true
-  # No retries inside the gateway. With one runtime per model, a retry only
-  # delays the 429. Clients retry with their own backoff.
-  num_retries: 0
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
@@ -30,8 +24,10 @@ litellm_settings:
   # its prompt plus max_tokens could pass the limit. The default must fit a
   # full context (max_input_tokens) plus a reply, or long prompts always get
   # 429. max_parallel_requests, not tpm, protects the CPU.
+  # "standard" is the access group of every model in config/models.*.yaml, so
+  # a key can call each model its profile serves, fallbacks included.
   default_key_generate_params:
-    models: ["chat", "chat-small", "embed"]
+    models: ["standard"]
     duration: "30d"
     rpm_limit: 20
     tpm_limit: 20000
