@@ -24,4 +24,4 @@ The first run downloads about 8 GB. The script then prints the chat page address
 
 ## Status
 
-The stack serves three models on CPU through Ollama, under the names `chat`, `chat-small` and `embed`. Per-key limits, TLS, the public route allowlist, the setup script and the tests work. CI runs the tests and an image scan on every pull request. vLLM on GPU and benchmarks are planned.
+The stack serves three models on CPU through Ollama, under the names `chat`, `chat-small` and `embed`. A GPU profile with vLLM is written and waits for a test on a GPU. Per-key limits, TLS, the public route allowlist, the setup script and the tests work. CI runs the tests and an image scan on every pull request. Benchmarks and a server deploy are planned.

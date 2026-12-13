@@ -6,7 +6,7 @@ Status: draft, 11 December 2026
 
 Organisations want to use language models, but many cannot send their data to a third-party API, and cannot predict what it will cost. So teams run models themselves. Each team sets up its own Ollama or vLLM server, with no authentication, no limits and no record of who uses it.
 
-This project gives an organisation one self-hosted endpoint for all its models. Every team gets its own API key, limits and usage record. Clients use the OpenAI API format, so existing code works once it points at the new base URL. The same setup runs on a laptop for development and on a server for production. Today it runs models on CPU with Ollama. GPU serving with vLLM is planned.
+This project gives an organisation one self-hosted endpoint for all its models. Every team gets its own API key, limits and usage record. Clients use the OpenAI API format, so existing code works once it points at the new base URL. The same setup runs on a laptop for development and on a server for production. Today it runs models on CPU with Ollama. GPU serving with vLLM is written and waits for a test on a GPU.
 
 The project combines existing open-source parts. Its own work is the configuration, the defaults, the tests, the documentation and the benchmarks.
 
@@ -139,17 +139,17 @@ flowchart LR
 | Component | Responsibility | Exists today |
 |---|---|---|
 | Caddy | TLS certificates, security headers, public route allowlist, the static chat page | Yes |
-| LiteLLM | API key checks, per-key limits, usage records, routing model names to runtimes, fallbacks | Yes, without fallbacks |
+| LiteLLM | API key checks, per-key limits, usage records, routing model names to runtimes, fallbacks | Yes |
 | Postgres | Hashed keys, teams, usage | Yes |
 | Ollama | CPU inference, many small models, loading on demand | Yes, three models |
-| vLLM | GPU inference with continuous batching, one model per service | Planned |
+| vLLM | GPU inference with continuous batching, one model per service | Written, not yet run on a GPU |
 | Chat page | Lets someone without code try a key | Yes, optional |
 
 A request goes from the client over HTTPS to Caddy. Caddy passes only the three inference routes to LiteLLM. LiteLLM checks the key and its limits, picks a runtime for the requested model name, and streams the reply back.
 
 ## Runtimes: Ollama and vLLM
 
-Status: Ollama runs today, in the `cpu` profile. vLLM and the `gpu` profile are planned.
+Status: Ollama runs today, in the `cpu` profile. The `gpu` profile runs vLLM and Ollama. It is written and waits for a test on a GPU.
 
 | | Ollama | vLLM |
 |---|---|---|
@@ -172,7 +172,7 @@ Each profile has its own LiteLLM model file, `config/models.cpu.yaml` or `config
 
 ## Serving several models
 
-Status: `chat`, `chat-small` and `embed` run on the CPU profile. `code` and the GPU profile are planned.
+Status: `chat`, `chat-small` and `embed` run on the CPU profile and are written for the GPU profile. `code` is planned.
 
 ### Logical model names
 
@@ -183,9 +183,11 @@ Clients ask for a logical name, never for a runtime model:
 | `chat` | General chat | Qwen 2.5 1.5B (Ollama) | Qwen 2.5 7B (vLLM) |
 | `chat-small` | Fast, cheap tasks: classification, extraction | Qwen 2.5 0.5B (Ollama) | Same model on vLLM |
 | `code` | Code help | A small code model (Ollama) | A 7B code model (vLLM) |
-| `embed` | Embeddings for search | An embedding model (Ollama) | An embedding model (vLLM) |
+| `embed` | Embeddings for search | nomic-embed-text v1.5 (Ollama) | The same model on Ollama |
 
 The names are the API contract. Operators choose which model sits behind each one, per environment. A key can be restricted to some names, for example `chat-small` only.
+
+`embed` stays on Ollama in both profiles. Vectors from different embedding models can't be compared, so a search index built on one profile would break on the other. vLLM would also need `--trust-remote-code` for this model.
 
 ### How each runtime holds several models
 
@@ -208,7 +210,9 @@ Clients see no change in URL, key or model name.
 
 A model name can fall back to another when its runtime fails or is overloaded:
 
-- `chat` on vLLM falls back to `chat` on Ollama. The service is slower but keeps running during GPU maintenance.
+- `chat` on vLLM falls back to `chat-fallback`, the CPU model on Ollama. The service is slower but keeps running during GPU maintenance.
+- The fallback has its own name. With two deployments under one name, LiteLLM answers a too-long prompt with a 429 instead of a 400, and clients retry it forever.
+- LiteLLM uses a fallback only if the key may call it. Every model belongs to the access group `standard`, which new keys get.
 - Opt-in only: falling back to a hosted API. This sends data outside the organisation, so it needs a written data policy and is off by default.
 
 ## Local and production parity

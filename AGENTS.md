@@ -30,10 +30,10 @@ Then run the manual checks in [infra/TESTING.md](infra/TESTING.md) that cover wh
 
 ## Rules that are easy to break
 
-- Three settings must agree. `OLLAMA_CONTEXT_LENGTH` in `compose.yaml` equals each `max_input_tokens` in `config/models.cpu.yaml`. The default `tpm_limit` is at least `max_input_tokens` plus the default `max_tokens`. If it is lower, long prompts always get 429.
+- Three settings must agree. `OLLAMA_CONTEXT_LENGTH` and each vLLM `--max-model-len` in `compose.yaml` equal each `max_input_tokens` in `config/models.*.yaml`. The default `tpm_limit` is at least `max_input_tokens` plus the default `max_tokens`. If it is lower, long prompts always get 429.
 - The LiteLLM admin port binds to `127.0.0.1` only. Ollama and Postgres publish no ports.
 - Caddy forwards only the routes in its `@inference` matcher. Opening a route is a security decision: add it to the route tests in `tests/test_stack.py`.
-- Clients use the model names in `config/models.*.yaml`. Every profile serves the same names. A model in `config/models.cpu.yaml` must also be in the `ollama-pull` command.
-- Pin every image to an exact version.
+- Clients use the model names in `config/models.*.yaml`. Every profile serves the same names. Every model has `access_groups: [standard]`, or new keys can't call it. An Ollama model must also be in the `ollama-pull` command.
+- Pin every image to an exact version, and every Hugging Face model to a revision.
 - Never commit `.env` or `.env.local`. Never write a key, prompt or reply to a log.
 - Key limits appear in `config.yaml`, `infra/README.md` and `tests/test_stack.py`. Change all three together.
