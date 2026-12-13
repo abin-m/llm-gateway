@@ -24,7 +24,7 @@ Open `https://localhost:<HTTPS_PORT>` in a browser and accept the certificate wa
 
 | Step | Expect |
 |---|---|
-| Paste the key, select Connect | The status shows "Connected, 1 model(s)" and `qwen` is selected |
+| Paste the key, select Connect | The status shows "Connected, 3 model(s)" and `chat` is selected |
 | Send "Say hello in five words." | The reply appears word by word, not all at once |
 | Send a follow-up: "Now in French." | The reply uses the earlier message, so the conversation is kept |
 | Select New chat | The messages disappear |

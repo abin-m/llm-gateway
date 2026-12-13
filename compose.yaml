@@ -1,9 +1,9 @@
 # LLM inference behind API keys, for production.
 #
 #   Internet --443--> Caddy (TLS, security headers, route allowlist)
-#                       |  only /v1/chat/completions and /v1/models
+#                       |  only /v1/chat/completions, /v1/embeddings and /v1/models
 #                       v
-#                     LiteLLM (API keys, per-key limits) --> Ollama (model)
+#                     LiteLLM (API keys, per-key limits) --> Ollama (models)
 #                       |
 #                       v
 #                     Postgres (hashed keys, usage)
@@ -14,11 +14,13 @@
 #   cp .env.example .env && chmod 600 .env   # then fill in every value
 #   podman compose up -d
 #
+# COMPOSE_PROFILES in .env chooses the runtime (cpu: Ollama). MODEL_PROFILE
+# chooses the model list, config/models.<MODEL_PROFILE>.yaml.
+#
 # Admin UI and key management are NOT on the internet. Reach them over SSH:
 #   ssh -L 4000:127.0.0.1:4000 <server>   then open http://localhost:4000/ui
 #
-# To switch model: change it in BOTH the ollama-pull command below
-# and config.yaml, then: podman compose up -d && podman compose restart litellm
+# To add or change a model, see "Models" in infra/README.md.
 
 x-hardened: &hardened
   # "always": podman-restart.service only restarts these after a reboot.
@@ -66,6 +68,7 @@ services:
         condition: service_healthy
       ollama:
         condition: service_started
+        required: false # only in the cpu profile
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     mem_limit: 1536m
     environment:
@@ -83,6 +86,8 @@ services:
       LITELLM_LOCAL_MODEL_COST_MAP: "True" # no fetch from GitHub at startup
     volumes:
       - ./config.yaml:/app/config.yaml:ro,Z
+      # config.yaml includes models.yaml from its own directory.
+      - ./config/models.${MODEL_PROFILE:?set MODEL_PROFILE in .env}.yaml:/app/models.yaml:ro,Z
     ports:
       # Admin access only, through an SSH tunnel. Never change to 0.0.0.0.
       - "127.0.0.1:${ADMIN_PORT:-4000}:4000"
@@ -102,16 +107,19 @@ services:
   ollama:
     <<: *hardened
     image: docker.io/ollama/ollama:0.40.21
+    profiles: [cpu]
     mem_limit: 5g
     # No "ports:". Ollama has no auth; only LiteLLM can reach it.
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
-      OLLAMA_NUM_PARALLEL: "1" # 2 vCPUs: one request at a time
+      OLLAMA_NUM_PARALLEL: "1" # 2 vCPUs: one request at a time per model
+      # One model in memory: a 4 GB host runs out with all three loaded. Ollama
+      # loads another on first request, in a few seconds. With 8 GB, use 3.
       OLLAMA_MAX_LOADED_MODELS: "1"
       OLLAMA_MAX_QUEUE: "16" # reject rather than queue for many minutes
       # Set the context explicitly: the default depends on the hardware, and
       # Ollama cuts longer prompts without an error. Keep in step with
-      # max_input_tokens in config.yaml.
+      # max_input_tokens in config/models.cpu.yaml.
       OLLAMA_CONTEXT_LENGTH: "8192"
       OLLAMA_KEEP_ALIVE: 30m
     volumes:
@@ -123,10 +131,11 @@ services:
       - backend
       - egress # only to download models; remove after the first pull to lock it down
 
-  # One-shot job: waits for Ollama, pulls the model, then exits.
+  # One-shot job: waits for Ollama, pulls the models, then exits.
   ollama-pull:
     <<: *hardened
     image: docker.io/ollama/ollama:0.40.21
+    profiles: [cpu]
     restart: "no"
     depends_on:
       - ollama
@@ -137,6 +146,8 @@ services:
       - |
         until ollama list >/dev/null 2>&1; do echo "waiting for ollama..."; sleep 2; done
         ollama pull qwen2.5:1.5b
+        ollama pull qwen2.5:0.5b
+        ollama pull nomic-embed-text:v1.5
     networks:
       - backend
 

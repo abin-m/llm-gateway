@@ -7,13 +7,14 @@ This plan builds what [DESIGN.md](DESIGN.md) describes, in order. Each phase end
 Done and tested locally:
 
 - Compose stack: Caddy, LiteLLM, Ollama, Postgres, with security hardening
-- Per-key limits, a limit ceiling, TLS and a public allowlist of two routes
+- Per-key limits, a limit ceiling, TLS and a public allowlist of three routes
 - `infra/setup_local.py`, `infra/README.md` and `infra/TESTING.md`
 - The public repository on GitHub
 - CI: static checks, an image scan, and pytest tests against the running stack (phase 1)
+- Model names `chat`, `chat-small` and `embed`, and the `cpu` profile (phase 2)
 - `docs/DESIGN.md`, a top-level `README.md`, an MIT licence, `pyproject.toml` with ruff settings, and `.editorconfig`
 
-Not done: GPU runtime, several models, benchmarks and server deploy.
+Not done: GPU runtime, benchmarks and server deploy.
 
 ## Decisions needed before starting
 

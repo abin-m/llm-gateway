@@ -39,6 +39,9 @@ MIN_DISK_GB = 15
 UP_TIMEOUT_MIN = 30
 MODEL_TIMEOUT_MIN = 30
 
+# Settings added to .env.local, including to files from before they existed.
+PROFILE_SETTINGS = {"COMPOSE_PROFILES": "cpu", "MODEL_PROFILE": "cpu"}
+
 # Default host ports; the next free port is used if one is taken.
 DEFAULT_PORTS = {"HTTP_PORT": 8080, "HTTPS_PORT": 8443, "ADMIN_PORT": 4000}
 
@@ -123,6 +126,7 @@ def create_env_file() -> None:
     lines = [
         "# Local testing only. Created by infra/setup_local.py. Do not use in production.",
         "DOMAIN=localhost",
+        *(f"{name}={value}" for name, value in PROFILE_SETTINGS.items()),
         "ACME_EMAIL=admin@example.com",
         f"POSTGRES_PASSWORD={secrets.token_hex(24)}",
         f"LITELLM_MASTER_KEY=sk-{secrets.token_hex(24)}",
@@ -135,6 +139,14 @@ def create_env_file() -> None:
     with os.fdopen(fd, "w") as handle:
         handle.write("\n".join(lines) + "\n")
     info(f"Created {ENV_FILE.name} with new secrets")
+
+
+def add_missing_settings() -> None:
+    missing = [name for name in PROFILE_SETTINGS if name not in read_env()]
+    if missing:
+        with ENV_FILE.open("a") as handle:
+            handle.write("".join(f"{name}={PROFILE_SETTINGS[name]}\n" for name in missing))
+        info(f"Added {', '.join(missing)} to {ENV_FILE.name}")
 
 
 def check_ports(env: dict[str, str]) -> None:
@@ -176,7 +188,7 @@ def pull_litellm_for_apple_silicon(cmd: list[str]) -> None:
 
 def wait_for_model(cmd: list[str]) -> None:
     """Block until the one-shot model download job has finished."""
-    info("Waiting for the model download (about 1 GB on first run)")
+    info("Waiting for the model downloads (about 1.7 GB on first run)")
     container = compose(cmd, "ps", "-a", "-q", "ollama-pull", capture=True).stdout.strip()
     if not container:
         fail("The ollama-pull container was not created.")
@@ -222,7 +234,7 @@ API key (shown once, store it safely):
 Test it:
   curl -k https://localhost:{env["HTTPS_PORT"]}/v1/chat/completions \\
     -H "Authorization: Bearer {key}" -H "Content-Type: application/json" \\
-    -d '{{"model": "qwen", "messages": [{{"role": "user", "content": "Hello"}}]}}'
+    -d '{{"model": "chat", "messages": [{{"role": "user", "content": "Hello"}}]}}'
 """)
 
 
@@ -232,6 +244,7 @@ def cmd_up() -> None:
     first_run = not ENV_FILE.exists()
     if first_run:
         create_env_file()
+    add_missing_settings()
     env = read_env()
     check_ports(env)
     pull_litellm_for_apple_silicon(cmd)

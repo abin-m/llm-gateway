@@ -1,26 +1,12 @@
-model_list:
-  # "qwen" is the name users send in the "model" field of their requests.
-  - model_name: qwen
-    litellm_params:
-      model: ollama_chat/qwen2.5:1.5b
-      api_base: http://ollama:11434
-      # Default reply length for requests that don't set max_tokens.
-      max_tokens: 1024
-      # Upper bound on one request's time on the model, so one reply can't
-      # hold the only CPU slot for longer.
-      timeout: 120
-      # Requests at once for all keys together: OLLAMA_NUM_PARALLEL plus one
-      # waiting. Past this, callers get an immediate 429 instead of queueing.
-      max_parallel_requests: 2
-    model_info:
-      # Same as OLLAMA_CONTEXT_LENGTH in compose.yaml.
-      max_input_tokens: 8192
+# The model list for MODEL_PROFILE, mounted next to this file by compose.yaml.
+include:
+  - models.yaml
 
 router_settings:
-  # Reject prompts longer than max_input_tokens, before they reach the model.
+  # Reject prompts longer than a model's max_input_tokens, before they reach it.
   enable_pre_call_checks: true
-  # No retries inside the gateway. With one model and one runtime, a retry
-  # only delays the 429. Clients retry with their own backoff.
+  # No retries inside the gateway. With one runtime per model, a retry only
+  # delays the 429. Clients retry with their own backoff.
   num_retries: 0
 
 general_settings:
@@ -45,7 +31,7 @@ litellm_settings:
   # full context (max_input_tokens) plus a reply, or long prompts always get
   # 429. max_parallel_requests, not tpm, protects the CPU.
   default_key_generate_params:
-    models: ["qwen"]
+    models: ["chat", "chat-small", "embed"]
     duration: "30d"
     rpm_limit: 20
     tpm_limit: 20000

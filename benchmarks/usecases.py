@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL = "qwen"
+MODEL = "chat"
 
 # The local stack uses Caddy's self-signed certificate for localhost.
 INSECURE = ssl.create_default_context()
