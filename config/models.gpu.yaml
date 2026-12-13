@@ -37,7 +37,7 @@ model_list:
     litellm_params:
       model: ollama/nomic-embed-text:v1.5
       api_base: http://ollama:11434
-      timeout: 120
+      timeout: 300
       max_parallel_requests: 2
     model_info:
       access_groups: [standard]
@@ -52,7 +52,7 @@ model_list:
       model: ollama_chat/qwen2.5:1.5b
       api_base: http://ollama:11434
       max_tokens: 1024
-      timeout: 120
+      timeout: 300
       max_parallel_requests: 2
     model_info:
       access_groups: [standard]
@@ -63,7 +63,7 @@ model_list:
       model: ollama_chat/qwen2.5:0.5b
       api_base: http://ollama:11434
       max_tokens: 1024
-      timeout: 120
+      timeout: 300
       max_parallel_requests: 2
     model_info:
       access_groups: [standard]
