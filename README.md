@@ -17,11 +17,11 @@ The first run downloads about 8 GB. The script then prints the chat page address
 ## Documentation
 
 - [infra/README.md](infra/README.md): requirements, server deployment, key management, API use and troubleshooting
-- [infra/TESTING.md](infra/TESTING.md): checks to run before you deploy a change
+- [infra/TESTING.md](infra/TESTING.md): the automated tests and the manual checks to run before you deploy a change
 - [docs/DESIGN.md](docs/DESIGN.md): the problem, the design and how it compares with other options
 - [benchmarks/usecases.py](benchmarks/usecases.py): measures chat, document summaries, batch jobs, tool calls and several users at once against a running local stack
-- [docs/PLAN.md](docs/PLAN.md): planned work, including CI, several models, vLLM and benchmarks
+- [docs/PLAN.md](docs/PLAN.md): planned work, including several models, vLLM and benchmarks
 
 ## Status
 
-The stack serves one model on CPU through Ollama. Per-key limits, TLS, the public route allowlist, the setup script and the test plan work. vLLM on GPU, several models and benchmarks are planned.
+The stack serves one model on CPU through Ollama. Per-key limits, TLS, the public route allowlist, the setup script and the tests work. CI runs the tests and an image scan on every pull request. vLLM on GPU, several models and benchmarks are planned.

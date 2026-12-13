@@ -9,9 +9,11 @@ Done and tested locally:
 - Compose stack: Caddy, LiteLLM, Ollama, Postgres, with security hardening
 - Per-key limits, a limit ceiling, TLS and a public allowlist of two routes
 - `infra/setup_local.py`, `infra/README.md` and `infra/TESTING.md`
+- The public repository on GitHub
+- CI: static checks, an image scan, and pytest tests against the running stack (phase 1)
 - `docs/DESIGN.md`, a top-level `README.md`, an MIT licence, `pyproject.toml` with ruff settings, and `.editorconfig`
 
-Not done: the repository is not pushed yet, and there is no CI, GPU runtime, benchmark or server deploy.
+Not done: GPU runtime, several models, benchmarks and server deploy.
 
 ## Decisions needed before starting
 
