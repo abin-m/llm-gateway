@@ -29,8 +29,10 @@ jobs:
         run: uvx ruff@0.17.7 check . && uvx ruff@0.17.7 format --check .
       - name: yamllint
         run: uvx yamllint@1.38.0 --strict .
-      - name: Compose file
-        run: docker compose config --quiet
+      - name: Compose file, both profiles
+        run: |
+          docker compose config --quiet
+          COMPOSE_PROFILES=gpu MODEL_PROFILE=gpu docker compose config --quiet
       - name: Caddyfile
         run: |
           docker run --rm -e DOMAIN -e ACME_EMAIL -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
@@ -53,6 +55,8 @@ jobs:
       - name: List pinned images
         id: images
         run: echo "list=$(docker compose config --images | sort -u | paste -sd,)" >> "$GITHUB_OUTPUT"
+        env:
+          COMPOSE_PROFILES: cpu,gpu
       - name: Scan for critical vulnerabilities that have a fix
         run: |
           for image in ${IMAGES//,/ }; do
