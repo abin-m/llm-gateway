@@ -333,7 +333,7 @@ On an Apple Silicon laptop with 4 cores for containers, Qwen 2.5 1.5B on Ollama 
 
 ## Roadmap
 
-[PLAN.md](PLAN.md) lists the phases, tasks and estimates. In order: publish the repository, add CI, add logical model names, add vLLM with fallbacks, publish benchmarks, automate the server deploy, then add backups and monitoring. Kubernetes, two-server high availability and vLLM sleep mode come later, and only if users ask for them.
+[PLAN.md](PLAN.md) lists the phases, tasks and estimates. The repository, CI and logical model names are done. Next come vLLM with fallbacks, the benchmark tools, the server deploy code, and backups and monitoring, all built on a laptop. Short paid sessions on a GPU and a server then confirm them, run the benchmarks and go live. Kubernetes, two-server high availability and vLLM sleep mode come later, and only if users ask for them.
 
 ## Decisions
 
