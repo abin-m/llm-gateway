@@ -13,7 +13,7 @@ import threading
 from datetime import datetime, timezone
 
 import pytest
-from conftest import INSECURE, MODEL, ROOT, Response, Stack, request, setup_local
+from conftest import INSECURE, MODEL, MODELS, ROOT, Response, Stack, request, setup_local
 
 LONG_CHAT = "Write 200 words about the sea."
 
@@ -67,13 +67,20 @@ def test_no_restarts(stack: Stack) -> None:
 def test_list_models(stack: Stack) -> None:
     response = request(f"{stack.public}/v1/models", key=stack.new_key())
     assert response.status == 200
-    assert [model["id"] for model in response.json()["data"]] == [MODEL]
+    assert sorted(model["id"] for model in response.json()["data"]) == MODELS
 
 
-def test_chat(stack: Stack) -> None:
-    response = stack.chat(stack.new_key(), "Hello", max_tokens=20)
+@pytest.mark.parametrize("model", ["chat", "chat-small"])
+def test_chat(stack: Stack, model: str) -> None:
+    response = stack.chat(stack.new_key(), "Hello", max_tokens=20, model=model)
     assert response.status == 200
     assert response.json()["choices"][0]["message"]["content"]
+
+
+def test_embeddings(stack: Stack) -> None:
+    response = request(f"{stack.public}/v1/embeddings", {"model": "embed", "input": "hello"}, stack.new_key())
+    assert response.status == 200, response.body[:300]
+    assert len(response.json()["data"][0]["embedding"]) > 0
 
 
 def test_streaming(stack: Stack) -> None:
@@ -99,10 +106,16 @@ def test_deleted_key_refused(stack: Stack) -> None:
     assert request(f"{stack.public}/v1/models", key=key).status == 401
 
 
+def test_key_limited_to_its_models(stack: Stack) -> None:
+    key = stack.new_key(models=["chat-small"])
+    assert stack.chat(key, "hi", max_tokens=1, model="chat-small").status == 200
+    assert stack.chat(key, "hi", max_tokens=1, model="chat").status in (401, 403)
+
+
 # 5. Only inference is public
 
 
-@pytest.mark.parametrize("path", ["/ui", "/docs", "/health", "/spend/logs"])
+@pytest.mark.parametrize("path", ["/ui", "/docs", "/health", "/spend/logs", "/v1/completions", "/v1/responses"])
 def test_admin_route_hidden(stack: Stack, path: str) -> None:
     assert request(stack.public + path, key=stack.master).status == 404
 
@@ -119,7 +132,7 @@ def test_default_limits(stack: Stack) -> None:
     assert response.status == 200
     key = response.json()
     stack.keys.append(key["key"])
-    assert key["models"] == [MODEL]
+    assert sorted(key["models"]) == MODELS
     assert (key["rpm_limit"], key["tpm_limit"], key["max_parallel_requests"]) == (20, 20000, 1)
     expires = datetime.fromisoformat(key["expires"].replace("Z", "+00:00"))
     days = (expires - datetime.now(timezone.utc)).total_seconds() / 86400

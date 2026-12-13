@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "infra"))
 import setup_local  # noqa: E402
 
-MODEL = "qwen"
+MODEL = "chat"
+MODELS = ["chat", "chat-small", "embed"]
 
 # The local stack uses Caddy's self-signed certificate for localhost.
 INSECURE = ssl.create_default_context()
@@ -61,8 +62,9 @@ def request(url: str, body: dict | bytes | None = None, key: str | None = None, 
 
 @dataclass
 class Stack:
-    env: dict[str, str]
-    keys: list[str] = field(default_factory=list)
+    # Kept out of repr, so a failing test never prints a key.
+    env: dict[str, str] = field(repr=False)
+    keys: list[str] = field(default_factory=list, repr=False)
 
     @property
     def public(self) -> str:
