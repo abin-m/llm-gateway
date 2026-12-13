@@ -7,6 +7,7 @@ Usage:
     python3 infra/setup_local.py down    # stop, keep data
     python3 infra/setup_local.py reset   # stop and delete all local data
 
+Uses Podman if it works, else Docker. Set CONTAINER_ENGINE=docker to choose Docker.
 Uses only the Python standard library.
 """
 
@@ -56,8 +57,9 @@ def info(message: str) -> None:
 
 
 def find_compose() -> list[str]:
-    """Return the compose command: Podman first, then Docker."""
-    for cmd in (["podman", "compose"], ["docker", "compose"]):
+    """Return the compose command: CONTAINER_ENGINE if set, else Podman first, then Docker."""
+    engines = [os.environ["CONTAINER_ENGINE"]] if os.environ.get("CONTAINER_ENGINE") else ["podman", "docker"]
+    for cmd in ([engine, "compose"] for engine in engines):
         if shutil.which(cmd[0]) is None:
             continue
         result = subprocess.run([*cmd, "version"], check=False, capture_output=True, text=True)

@@ -67,7 +67,7 @@ This project combines LiteLLM, Ollama, vLLM, Caddy and Postgres, and adds what n
 
 - TLS, a public allowlist of two routes, separate networks, non-root containers, and key limits with a ceiling.
 - One command for local setup, and documented steps for production.
-- A test plan for security and function. It runs locally today, and in CI once phase 1 of the plan is done.
+- Tests for security and function, run in CI on every change.
 - Benchmarks published with their method, so readers can compare numbers.
 
 ## Reliability compared with a do-it-yourself setup
@@ -110,7 +110,7 @@ Known limit: one server is a single point of failure. High availability needs tw
 | Same setup for development and production | The same images, gateway, API and model names in both. Only the runtime and the hostname differ. |
 | Configuration as code | Everything that defines behaviour is in Git: `compose.yaml`, `config.yaml`, `Caddyfile`. Secrets stay in `.env`. |
 | Reproducible | Pinned image versions. Benchmarks record hardware, versions and settings. |
-| Tested | The test plan covers security and function. CI will run it on every change. |
+| Tested | Tests cover security and function. CI runs them on every change. |
 | Stable client contract | Clients use logical model names. Operators change what is behind a name without client changes. |
 
 ## Architecture

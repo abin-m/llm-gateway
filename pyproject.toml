@@ -12,3 +12,5 @@ target-version = "py39"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "PLW1510"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]

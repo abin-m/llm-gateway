@@ -62,7 +62,7 @@ python3 infra/setup_local.py down    # stop; keys and the model are kept
 python3 infra/setup_local.py reset   # stop and delete all local data and .env.local
 ```
 
-To check that everything works before you deploy a change, follow the [local test plan](TESTING.md).
+To check that everything works before you deploy a change, follow [TESTING.md](TESTING.md).
 
 ## Deploy to a server
 
