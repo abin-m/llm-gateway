@@ -20,6 +20,8 @@ import setup_local  # noqa: E402
 
 MODEL = "chat"
 MODELS = ["chat", "chat-small", "embed"]
+# The gpu profile also serves these, used when vLLM fails.
+FALLBACKS = ["chat-fallback", "chat-small-fallback"]
 
 # The local stack uses Caddy's self-signed certificate for localhost.
 INSECURE = ssl.create_default_context()
@@ -89,6 +91,16 @@ class Stack:
     def chat(self, key: str, content: str, **params: object) -> Response:
         body = {"model": MODEL, "messages": [{"role": "user", "content": content}], **params}
         return request(f"{self.public}/v1/chat/completions", body, key)
+
+    def parallel_limit(self, model: str) -> int:
+        """The model's max_parallel_requests, or 0 if the profile has no such model."""
+        models = request(f"{self.admin}/model/info", key=self.master).json()["data"]
+        return next((m["litellm_params"]["max_parallel_requests"] for m in models if m["model_name"] == model), 0)
+
+    def vllm_down(self) -> bool:
+        """True when the gpu profile runs without vLLM, so every chat falls back to Ollama."""
+        running = self.compose("ps", "--status", "running", "-q", "vllm-chat").stdout.strip()
+        return self.env.get("MODEL_PROFILE") == "gpu" and not running
 
     def compose(self, *args: str) -> subprocess.CompletedProcess:
         cmd = [*setup_local.find_compose(), "-p", setup_local.PROJECT, "--env-file", str(setup_local.ENV_FILE), *args]

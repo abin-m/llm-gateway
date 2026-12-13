@@ -164,24 +164,28 @@ print(reply.choices[0].message.content)
 
 Clients choose a model by name. The names stay the same when the model behind them changes.
 
-| Name | Use | Model on the CPU profile |
-|---|---|---|
-| `chat` | General chat | Qwen 2.5, 1.5B |
-| `chat-small` | Fast, simple tasks such as classification and extraction | Qwen 2.5, 0.5B |
-| `embed` | Embeddings for search | nomic-embed-text v1.5 |
+| Name | Use | CPU profile (Ollama) | GPU profile |
+|---|---|---|---|
+| `chat` | General chat | Qwen 2.5, 1.5B | Qwen 2.5, 7B on vLLM |
+| `chat-small` | Fast, simple tasks such as classification and extraction | Qwen 2.5, 0.5B | Qwen 2.5, 0.5B on vLLM |
+| `embed` | Embeddings for search | nomic-embed-text v1.5 | The same model on Ollama, so embeddings match across profiles |
 
-A new key can use all three. To limit a key to some of them, set its models in the admin UI.
+Two settings in `.env` choose what runs. Set both to the same value:
 
-Two settings in `.env` choose what runs. `COMPOSE_PROFILES` chooses the runtime, and `MODEL_PROFILE` chooses the model list, `config/models.<MODEL_PROFILE>.yaml`. The only profile today is `cpu`, which runs Ollama.
+- `COMPOSE_PROFILES` chooses the runtimes. `cpu` runs Ollama. `gpu` runs vLLM and Ollama, and needs an NVIDIA GPU with `nvidia-container-toolkit` and a CDI spec.
+- `MODEL_PROFILE` chooses the model list, `config/models.<MODEL_PROFILE>.yaml`.
+
+On the GPU profile, `chat` and `chat-small` fall back to the CPU models on Ollama when vLLM fails, so clients get slower replies instead of errors. The fallbacks have their own names, `chat-fallback` and `chat-small-fallback`, and LiteLLM uses a fallback only if the key may call it.
+
+A new key gets the model `standard`, an access group that every model in `config/models.*.yaml` belongs to. The key can call each model its profile serves, fallbacks included. To limit a key, list its model names in the admin UI instead, and include the matching fallback, for example `chat-small` and `chat-small-fallback`.
 
 Ollama keeps one model in memory and loads another when a request asks for it. The first request after a switch waits a few seconds for the load. On a host with 8 GB or more, set `OLLAMA_MAX_LOADED_MODELS` to `3` in `compose.yaml` to keep all three loaded.
 
 To add a model, or change the one behind a name:
 
-1. Add or edit its entry in `config/models.cpu.yaml`. Copy an existing entry, keep `max_input_tokens` equal to `OLLAMA_CONTEXT_LENGTH` in `compose.yaml`, and set `mode: embedding` for an embedding model.
-2. Add an `ollama pull` line for it to the `ollama-pull` command in `compose.yaml`.
-3. For a new name, add it to `models` under `default_key_generate_params` in `config.yaml`. Existing keys keep their own list. Change those in the admin UI.
-4. Run `podman compose up -d`, then `podman compose restart litellm`.
+1. Add or edit its entry in each `config/models.*.yaml`. Copy an existing entry, keep `access_groups: [standard]` so new keys can call it, keep `max_input_tokens` equal to `OLLAMA_CONTEXT_LENGTH` in `compose.yaml`, and set `mode: embedding` for an embedding model.
+2. For an Ollama model, add an `ollama pull` line to the `ollama-pull` command in `compose.yaml`. For a vLLM model, add a service like `vllm-chat`, with its Hugging Face revision, `--max-model-len` equal to `max_input_tokens`, and a share of GPU memory that keeps the total under 0.95.
+3. Run `podman compose up -d`, then `podman compose restart litellm`.
 
 ## Routine tasks
 

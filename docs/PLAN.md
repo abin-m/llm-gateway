@@ -47,12 +47,20 @@ Total: about 10 sessions and $10 to $15 of AWS usage before production.
 | Add a `vllm` service with `profiles: [gpu]`, a pinned `vllm/vllm-openai` image, GPU access, a Hugging Face cache volume and the same hardening as the other services | `compose.yaml` | Laptop | `compose config` passes for each profile |
 | Write the GPU model file, using the same names with `hosted_vllm/` models | `config/models.gpu.yaml` | Laptop | `/v1/models` lists the same names as the CPU profile |
 | One vLLM service per model, each with a share of GPU memory set by `--gpu-memory-utilization` | `compose.yaml` | GPU | Both models load on one 24 GB GPU |
-| Fallback from `chat` on vLLM to `chat` on Ollama, for a mixed profile that runs both | `config/models.gpu.yaml`, `config.yaml` | Laptop | Stopping vLLM sends requests to Ollama, and clients see only slower replies |
-| Rehearse the `gpu` profile with vLLM's CPU build and a 0.5B model | `compose.yaml` | Laptop | The tests pass against vLLM on the laptop |
+| Fallback from `chat` on vLLM to `chat-fallback` on Ollama, in the `gpu` profile | `config/models.gpu.yaml`, `config.yaml` | Laptop | Stopping vLLM sends requests to Ollama, and clients see only slower replies |
+| Rehearse the `gpu` profile with vLLM's x86 CPU build and a 0.5B model | `compose.yaml` | Step 3's launch | The tests pass against vLLM on CPU |
 | Write the model switch procedure as a runbook, and test it | `infra/README.md` | Laptop, then GPU | A model behind `chat` is replaced with no failed requests during a test load |
 | Run the test suite on the GPU host | | GPU | All tests pass with `COMPOSE_PROFILES=gpu` |
 
-Check first: whether vLLM's CPU build runs under Podman on Apple Silicon. If it doesn't, the rehearsal moves to GPU session A, which then takes 1 to 2 hours longer.
+vLLM's Arm CPU build exits after loading weights under Podman on Apple Silicon, with no error. So the rehearsal runs on the x86 machine that step 3 launches.
+
+The fallback works on the laptop: with the gpu model file and no vLLM, `chat` and `chat-small` answer from Ollama and the tests pass.
+
+Check in GPU session A:
+
+- A prompt over 8,192 tokens on `chat` gets 400 from vLLM. LiteLLM's length check doesn't apply to the vLLM deployment.
+- Both vLLM services start, with 0.80 and 0.12 of GPU memory, under the 4,096 process limit.
+- `test_overload_refused` passes. With vLLM, it sends 21 requests at once.
 
 Keep vLLM sleep mode out of this phase. It needs development-mode endpoints and stays an experiment.
 

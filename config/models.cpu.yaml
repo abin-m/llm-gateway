@@ -18,6 +18,7 @@ model_list:
       # waiting. Past this, callers get an immediate 429 instead of queueing.
       max_parallel_requests: 2
     model_info:
+      access_groups: [standard]
       max_input_tokens: 8192
 
   - model_name: chat-small
@@ -28,6 +29,7 @@ model_list:
       timeout: 120
       max_parallel_requests: 2
     model_info:
+      access_groups: [standard]
       max_input_tokens: 8192
 
   - model_name: embed
@@ -37,5 +39,13 @@ model_list:
       timeout: 120
       max_parallel_requests: 2
     model_info:
+      access_groups: [standard]
       mode: embedding
       max_input_tokens: 8192
+
+router_settings:
+  # Reject prompts longer than a model's max_input_tokens, before they reach it.
+  enable_pre_call_checks: true
+  # No retries inside the gateway. With one runtime per model, a retry only
+  # delays the 429. Clients retry with their own backoff.
+  num_retries: 0
