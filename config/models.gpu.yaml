@@ -1,0 +1,79 @@
+# Models for the GPU profile. vLLM serves chat and chat-small. Ollama serves
+# embed, so embeddings match the CPU profile. When vLLM fails, LiteLLM sends
+# chat and chat-small to their fallbacks on Ollama. A key must allow the
+# fallback name too, or LiteLLM skips the fallback.
+#
+# Each Ollama model must also be in the ollama-pull command in compose.yaml.
+# Each max_input_tokens equals OLLAMA_CONTEXT_LENGTH and vLLM's --max-model-len
+# in compose.yaml.
+
+model_list:
+  - model_name: chat
+    litellm_params:
+      model: hosted_vllm/Qwen/Qwen2.5-7B-Instruct
+      api_base: http://vllm-chat:8000/v1
+      # Default reply length for requests that don't set max_tokens.
+      max_tokens: 1024
+      timeout: 120
+      # vLLM batches requests, so it serves many at once. Past this, callers
+      # get an immediate 429.
+      max_parallel_requests: 16
+    model_info:
+      access_groups: [standard]
+      max_input_tokens: 8192
+
+  - model_name: chat-small
+    litellm_params:
+      model: hosted_vllm/Qwen/Qwen2.5-0.5B-Instruct
+      api_base: http://vllm-chat-small:8000/v1
+      max_tokens: 1024
+      timeout: 120
+      max_parallel_requests: 32
+    model_info:
+      access_groups: [standard]
+      max_input_tokens: 8192
+
+  - model_name: embed
+    litellm_params:
+      model: ollama/nomic-embed-text:v1.5
+      api_base: http://ollama:11434
+      timeout: 120
+      max_parallel_requests: 2
+    model_info:
+      access_groups: [standard]
+      mode: embedding
+      max_input_tokens: 8192
+
+  # Fallbacks on Ollama, used only when vLLM fails. Same settings as the CPU
+  # profile. Separate names, because two deployments under one name turn a
+  # too-long prompt into a 429 instead of a 400.
+  - model_name: chat-fallback
+    litellm_params:
+      model: ollama_chat/qwen2.5:1.5b
+      api_base: http://ollama:11434
+      max_tokens: 1024
+      timeout: 120
+      max_parallel_requests: 2
+    model_info:
+      access_groups: [standard]
+      max_input_tokens: 8192
+
+  - model_name: chat-small-fallback
+    litellm_params:
+      model: ollama_chat/qwen2.5:0.5b
+      api_base: http://ollama:11434
+      max_tokens: 1024
+      timeout: 120
+      max_parallel_requests: 2
+    model_info:
+      access_groups: [standard]
+      max_input_tokens: 8192
+
+router_settings:
+  # Reject prompts longer than a model's max_input_tokens, before they reach it.
+  enable_pre_call_checks: true
+  # No retries on the same model. A failed request goes to its fallback instead.
+  num_retries: 0
+  fallbacks:
+    - chat: [chat-fallback]
+    - chat-small: [chat-small-fallback]

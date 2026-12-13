@@ -3,7 +3,7 @@
 #   Internet --443--> Caddy (TLS, security headers, route allowlist)
 #                       |  only /v1/chat/completions, /v1/embeddings and /v1/models
 #                       v
-#                     LiteLLM (API keys, per-key limits) --> Ollama (models)
+#                     LiteLLM (API keys, per-key limits) --> Ollama, vLLM (models)
 #                       |
 #                       v
 #                     Postgres (hashed keys, usage)
@@ -14,8 +14,8 @@
 #   cp .env.example .env && chmod 600 .env   # then fill in every value
 #   podman compose up -d
 #
-# COMPOSE_PROFILES in .env chooses the runtime (cpu: Ollama). MODEL_PROFILE
-# chooses the model list, config/models.<MODEL_PROFILE>.yaml.
+# COMPOSE_PROFILES in .env chooses the runtimes (cpu: Ollama; gpu: vLLM and
+# Ollama). MODEL_PROFILE chooses the model list, config/models.<MODEL_PROFILE>.yaml.
 #
 # Admin UI and key management are NOT on the internet. Reach them over SSH:
 #   ssh -L 4000:127.0.0.1:4000 <server>   then open http://localhost:4000/ui
@@ -30,6 +30,36 @@ x-hardened: &hardened
   cap_drop:
     - ALL
   pids_limit: 512
+
+# vLLM on an NVIDIA GPU, one service per model. Needs nvidia-container-toolkit
+# and a CDI spec on the host. Models come from Hugging Face, pinned by revision.
+x-vllm: &vllm
+  <<: *hardened
+  image: docker.io/vllm/vllm-openai:v0.35.0
+  profiles: [gpu]
+  devices:
+    - nvidia.com/gpu=all
+  # vLLM's processes share data through /dev/shm. The 64 MB default is too small.
+  shm_size: 2g
+  # PyTorch and vLLM start many threads, and each counts towards this limit.
+  pids_limit: 4096
+  environment:
+    VLLM_NO_USAGE_STATS: "1"
+    DO_NOT_TRACK: "1"
+    HF_HUB_DISABLE_TELEMETRY: "1"
+  volumes:
+    - hf-cache:/root/.cache/huggingface:Z
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=5)"
+    interval: 15s
+    timeout: 10s
+    retries: 10
+    start_period: 900s # the first start downloads the model
+  networks:
+    - backend
+    - egress # only to download models
 
 services:
   caddy:
@@ -68,7 +98,13 @@ services:
         condition: service_healthy
       ollama:
         condition: service_started
-        required: false # only in the cpu profile
+      # Only in the gpu profile.
+      vllm-chat:
+        condition: service_healthy
+        required: false
+      vllm-chat-small:
+        condition: service_healthy
+        required: false
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     mem_limit: 1536m
     environment:
@@ -107,7 +143,8 @@ services:
   ollama:
     <<: *hardened
     image: docker.io/ollama/ollama:0.40.21
-    profiles: [cpu]
+    # In the gpu profile, Ollama serves embed and the fallbacks.
+    profiles: [cpu, gpu]
     mem_limit: 5g
     # No "ports:". Ollama has no auth; only LiteLLM can reach it.
     environment:
@@ -119,14 +156,11 @@ services:
       OLLAMA_MAX_QUEUE: "16" # reject rather than queue for many minutes
       # Set the context explicitly: the default depends on the hardware, and
       # Ollama cuts longer prompts without an error. Keep in step with
-      # max_input_tokens in config/models.cpu.yaml.
+      # max_input_tokens in config/models.*.yaml.
       OLLAMA_CONTEXT_LENGTH: "8192"
       OLLAMA_KEEP_ALIVE: 30m
     volumes:
       - ollama-data:/root/.ollama:Z
-    # GPU (not on free tier). Needs nvidia-container-toolkit and a CDI spec.
-    # devices:
-    #   - nvidia.com/gpu=all
     networks:
       - backend
       - egress # only to download models; remove after the first pull to lock it down
@@ -135,7 +169,7 @@ services:
   ollama-pull:
     <<: *hardened
     image: docker.io/ollama/ollama:0.40.21
-    profiles: [cpu]
+    profiles: [cpu, gpu]
     restart: "no"
     depends_on:
       - ollama
@@ -150,6 +184,27 @@ services:
         ollama pull nomic-embed-text:v1.5
     networks:
       - backend
+
+  vllm-chat:
+    <<: *vllm
+    command:
+      - Qwen/Qwen2.5-7B-Instruct
+      - --revision=a09a35458c702b33eeacc393d103063234e8bc28
+      - --max-model-len=8192 # same as max_input_tokens in config/models.gpu.yaml
+      # Shares of GPU memory: 0.80 + 0.12 for chat-small, sized for one 24 GB GPU.
+      - --gpu-memory-utilization=0.80
+
+  vllm-chat-small:
+    <<: *vllm
+    # vLLM checks free GPU memory at startup, so the two must not start together.
+    depends_on:
+      vllm-chat:
+        condition: service_healthy
+    command:
+      - Qwen/Qwen2.5-0.5B-Instruct
+      - --revision=7ae557604adf67be50417f59c2c2f167def9a775
+      - --max-model-len=8192
+      - --gpu-memory-utilization=0.12
 
   db:
     <<: *hardened
@@ -177,6 +232,7 @@ services:
       - backend
 
 volumes:
+  hf-cache:
   ollama-data:
   pg-data:
   caddy-data:
